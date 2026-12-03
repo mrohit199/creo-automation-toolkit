@@ -1,0 +1,1990 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Release Package</title>
+<!--
+  Release Package v1.5.2 - drawing release files for Creo Parametric (Creo.js).
+
+  Drawing tab (mapkey rpk, ?run=1 starts it): from the ACTIVE drawing window
+    STEP of the models you pick + PDF + DXF (all sheets) -> release_package.ps1 renames them to
+    UPPER CASE into <DWG>_REV_<rev>_<date>\ and a matching .ZIP in the working directory.
+  Batch tab (mapkey rpb, ?batch=1): tick drawings in the workspace list (or add them from a pasted
+    list / CSV / Excel), then  Create packages  |  PDF only  |  STEP only.
+      PDF only  -> <working dir>\PDF_<date>\<DRAWING>.PDF
+      STEP only -> <working dir>\STEP_<date>\<MODEL>.STP  (models on each drawing)
+  STEP files tab (mapkey rps, ?step=1): tick parts / assemblies -> <working dir>\STEP_<date>\
+  Updates: release_package_settings.js (written by the installer) names a shared folder. Each time the page
+    opens it reads <folder>\release_package_version.js; if that version is newer it shows what's new with
+    "Update now" (release_package.ps1 -Mode Update -> the folder's install.ps1 -Update) and "Later" (a day).
+
+  Files that must sit together in one folder:
+    release-package.html   (this page)
+    release_package.ps1    (rename / move / zip script)
+    creojs.js              (PTC's Creo.js bridge - already present in creojsweb)
+-->
+<script src="creojs.js"></script>
+<style>
+  :root {
+    --paper:#edf0f3; --panel:#ffffff; --ink:#1c2430; --muted:#677285; --line:#d5dae1; --line2:#e8ebef;
+    --accent:#1f5fad; --accent-ink:#ffffff; --accent-soft:#e6eef9; --accent-line:#b8cbe8;
+    --ok:#2e7d4f; --warn:#b26a00; --err:#c0392b; --ok-soft:#e5f2ea; --warn-soft:#fcf1df; --err-soft:#fbeceb;
+    --t-pdf:#b8483b; --t-dxf:#1f7a8c; --t-stp:#6b4fa3; --t-zip:#556070;
+    --ui:"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+    --tech:"Bahnschrift", "Segoe UI", system-ui, sans-serif;
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font:13.5px/1.45 var(--ui); }
+  .wrap { max-width:900px; margin:0 auto; padding:14px 16px 18px; }
+  button, input, textarea { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  .hidden { display:none !important; }
+  .mut { color:var(--muted); }
+  .small { font-size:12px; }
+
+  /* header + tabs */
+  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
+  h1 { margin:0; font:600 18px/1.2 var(--tech); letter-spacing:.2px; }
+  .tabs { display:inline-flex; background:#e1e5ea; border-radius:9px; padding:3px; gap:2px; }
+  .tabs button { border:0; background:none; padding:5px 14px; border-radius:7px; cursor:pointer; color:#465062; }
+  .tabs button.on { background:var(--panel); color:var(--ink); font-weight:600; box-shadow:0 1px 2px rgba(28,36,48,.12); }
+  .tabs button:disabled { cursor:default; opacity:.55; }
+  .where { margin:0 0 10px; color:var(--muted); font-size:12.5px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .where span { color:#3a4454; word-break:break-all; }
+
+  /* buttons */
+  button { border-radius:7px; padding:7px 14px; border:1px solid var(--line); background:var(--panel); cursor:pointer; }
+  button:hover:not(:disabled) { border-color:#b9c1cc; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
+  button.primary:hover:not(:disabled) { background:#1a539a; }
+  button:disabled { opacity:.45; cursor:default; }
+  button.link { border:0; background:none; padding:0; color:var(--accent); font-size:inherit; }
+  button.link:hover { text-decoration:underline; }
+  .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+
+  /* messages */
+  .msg { border-radius:9px; padding:10px 14px; margin-bottom:10px; border:1px solid; background:var(--panel); }
+  .msg.ok { border-color:#bfdcc9; background:var(--ok-soft); } .msg.warn { border-color:#ecd0a2; background:var(--warn-soft); }
+  .msg.err { border-color:#eac0bb; background:var(--err-soft); } .msg.info { border-color:var(--accent-line); background:var(--accent-soft); }
+  .msg b.t { display:block; }
+  .msg p { margin:4px 0 0; }
+  .msg .detail { font-size:12px; color:var(--muted); word-break:break-all; }
+  .msg .btns { margin-top:8px; }
+
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:11px; }
+
+  /* update offer */
+  .upd { display:flex; gap:14px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:10px; padding:11px 14px;
+         background:var(--panel); border:1px solid var(--accent-line); border-left:4px solid var(--accent); border-radius:9px; }
+  .upd b { font-family:var(--tech); font-weight:600; font-size:14.5px; }
+  .upd ul { margin:5px 0 0; padding-left:18px; }
+  .upd li { margin:1px 0; }
+  .upd p { margin:5px 0 0; }
+  .upd .btns { margin-top:0; flex:none; }
+  .upd .spin-s { margin-right:8px; }
+
+  /* file icons: a page with a folded corner + a status badge */
+  .files { display:inline-flex; align-items:center; gap:14px; vertical-align:middle; padding-top:4px; }
+  .fi { --t:var(--t-zip); position:relative; display:inline-block; flex:none; width:22px; height:28px; }
+  .fi.pdf { --t:var(--t-pdf); } .fi.dxf { --t:var(--t-dxf); } .fi.stp { --t:var(--t-stp); } .fi.zip { --t:var(--t-zip); }
+  .fi svg.pg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
+  .fi .p { fill:#fff; stroke:#c3cad4; stroke-width:1.4; }
+  .fi .f { fill:none; stroke:#c3cad4; stroke-width:1.4; stroke-linejoin:round; }
+  .fi b, .fi em { position:absolute; left:0; right:0; text-align:center; font:700 8px/1 var(--tech); letter-spacing:.3px; color:#98a1ae; font-style:normal; }
+  .fi b { bottom:4px; } .fi em { top:5px; left:2px; right:auto; font-weight:600; }
+  .fi.run .p, .fi.run .f { stroke:var(--t); } .fi.run b, .fi.run em { color:var(--t); }
+  .fi.ok .p, .fi.warn .p { fill:var(--t); stroke:var(--t); }
+  .fi.ok .f, .fi.warn .f { stroke:rgba(255,255,255,.6); }
+  .fi.ok b, .fi.warn b, .fi.ok em, .fi.warn em { color:#fff; }
+  .fi.err .p, .fi.err .f { stroke:#e2aea8; } .fi.err b, .fi.err em { color:var(--err); }
+  .fi.off { opacity:.5; } .fi.off .p { stroke-dasharray:2.2 2; }
+  .fi i { position:absolute; right:-7px; top:-5px; width:14px; height:14px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--ring, #fff); }
+  .fi i svg { width:10px; height:10px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .fi.ok i { background:var(--ok); } .fi.warn i { background:var(--warn); } .fi.err i { background:var(--err); }
+  .fi.run i { background:#fff; } .fi.run i svg { stroke:var(--accent); stroke-width:1.7; }
+  .files.lg { gap:24px; }
+  .files.lg .fi { width:34px; height:43px; }
+  .files.lg .fi b { font-size:11px; bottom:6px; } .files.lg .fi em { font-size:11px; top:8px; left:4px; }
+  .files.lg .fi i { width:19px; height:19px; right:-9px; top:-7px; } .files.lg .fi i svg { width:13px; height:13px; }
+  .spin { animation:spin .9s linear infinite; transform-origin:50% 50%; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .spin, .spin-s { animation-duration:2.4s; } }
+
+  /* single drawing */
+  .solo { padding:18px 20px 16px; max-width:640px; }
+  .dwg { margin:0; font:600 22px/1.2 var(--tech); letter-spacing:.2px; overflow-wrap:anywhere; }
+  .dwg span { font-weight:400; color:var(--muted); }
+  .facts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:6px; color:var(--muted); min-height:22px; }
+  .tag { display:inline-block; padding:1px 9px; border-radius:6px; background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .tag.need { background:var(--warn-soft); color:var(--warn); }
+  .warnt { color:var(--warn); }
+  .solo .files { display:flex; margin:22px 0 12px; min-height:43px; }
+  .out { font-weight:600; word-break:break-all; min-height:20px; }
+  .solo-foot { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:14px; }
+  .solo-foot .mut { font-size:12.5px; }
+
+  /* list views (Batch / STEP files) */
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .search { flex:1 1 220px; position:relative; display:block; }
+  .search svg { position:absolute; left:9px; top:50%; width:14px; height:14px; transform:translateY(-50%); fill:none; stroke:#8a93a1; stroke-width:1.8; stroke-linecap:round; }
+  .search input { width:100%; padding:6px 10px 6px 30px; border:1px solid var(--line); border-radius:7px; background:#fbfcfd; }
+  .tog { padding:6px 12px; }
+  .tog[aria-pressed="true"], .tog[aria-expanded="true"] { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); font-weight:600; }
+  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
+  .seg button { border:0; border-radius:0; padding:6px 11px; }
+  .seg button + button { border-left:1px solid var(--line); }
+  .seg button.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  button.icon { padding:6px 8px; line-height:0; }
+  button.icon svg { width:15px; height:15px; fill:none; stroke:#5d6778; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .paste { padding:10px 12px 12px; border-bottom:1px solid var(--line); background:#f8f9fb; }
+  .paste textarea { width:100%; min-height:84px; padding:8px 10px; border:1px solid var(--line); border-radius:7px; font:12.5px/1.4 Consolas, "Cascadia Mono", monospace; resize:vertical; }
+  .paste .btns { margin-top:8px; }
+  .tablewrap { max-height:58vh; overflow:auto; }
+  table.lt { width:100%; border-collapse:collapse; }
+  .lt th { position:sticky; top:0; z-index:2; background:#f6f7f9; text-align:left; font-weight:600; font-size:12px; color:var(--muted); padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .lt td { padding:6px 10px; border-bottom:1px solid var(--line2); vertical-align:middle; --ring:#fff; }
+  .lt th.c, .lt td.c { width:34px; padding-right:2px; }
+  .lt input[type=checkbox] { width:15px; height:15px; margin:0; vertical-align:middle; accent-color:var(--accent); }
+  .lt td.nm { overflow-wrap:anywhere; cursor:pointer; color:#3a4352; }
+  .lt tr.sel td { background:#f4f8fd; --ring:#f4f8fd; }
+  .lt tr.sel td.nm { color:var(--ink); font-weight:600; }
+  .lt tr.busy td { background:#e7effa; --ring:#e7effa; }
+  .lt td.rv { width:78px; } .lt td.sp { width:80px; white-space:nowrap; } .lt td.ty { width:84px; color:var(--muted); }
+  .lt td.res { width:1%; white-space:nowrap; padding-right:14px; }
+  .lt input.rev { width:58px; padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .lt input.rev.need { border-color:var(--err); background:var(--err-soft); }
+  .rn { font-size:12px; margin-left:12px; vertical-align:middle; }
+  .rn.err { color:var(--err); } .rn.warn { color:var(--warn); } .rn.mut { color:var(--muted); }
+  .spin-s { display:inline-block; width:13px; height:13px; border-radius:50%; border:2px solid var(--accent-line); border-top-color:var(--accent); animation:spin .8s linear infinite; vertical-align:middle; }
+  details.pickm { position:relative; display:inline-block; }
+  details.pickm summary { list-style:none; cursor:pointer; padding:2px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#3a4352; }
+  details.pickm summary::-webkit-details-marker { display:none; }
+  details.pickm summary::after { content:""; display:inline-block; width:5px; height:5px; margin:0 0 2px 7px; border:solid #7a8496; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+  details.pickm[open] summary { border-color:var(--accent-line); background:var(--accent-soft); }
+  .menu { position:fixed; z-index:20; min-width:270px; max-width:380px; max-height:260px; overflow:auto; background:#fff; border:1px solid var(--line); border-radius:9px; box-shadow:0 10px 28px rgba(28,36,48,.18); padding:6px 0; white-space:normal; }
+  .menu p { margin:2px 12px 6px; font-weight:600; font-size:12.5px; }
+  .menu label { display:flex; gap:9px; align-items:flex-start; padding:5px 12px; cursor:pointer; word-break:break-all; }
+  .menu label:hover { background:#f4f6f9; }
+  .menu input { margin-top:2px !important; }
+  .empty { padding:18px 14px; color:var(--muted); }
+  .empty:empty { display:none; }
+  .empty.err { color:var(--err); }
+  .actbar { position:sticky; bottom:0; z-index:3; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-top:1px solid var(--line); background:var(--panel); border-radius:0 0 11px 11px; }
+  .acts { display:flex; gap:8px; flex-wrap:wrap; }
+  .info { min-height:20px; }
+  .errt { color:var(--err); }
+  .tl { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-weight:600; }
+  .tl i { width:15px; height:15px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; }
+  .tl i svg { width:10px; height:10px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
+  .tl.ok i { background:var(--ok); } .tl.warn i { background:var(--warn); } .tl.err i { background:var(--err); } .tl.skip i { background:#a3abb7; }
+  .progress { height:3px; background:transparent; border-radius:0 0 11px 11px; overflow:hidden; }
+  .progress > div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+
+  footer { margin-top:12px; color:var(--muted); font-size:12px; display:flex; gap:16px; align-items:center; }
+
+  /* STEP choice dialog (single drawing) */
+  .overlay { position:fixed; inset:0; background:rgba(20,28,40,.42); display:flex; align-items:flex-start; justify-content:center; padding:28px 12px; overflow:auto; z-index:10; }
+  .dialog { background:#fff; border-radius:12px; width:100%; max-width:540px; box-shadow:0 16px 44px rgba(0,0,0,.28); }
+  .dialog h2 { margin:0; padding:16px 18px 2px; font:600 16px/1.3 var(--tech); }
+  .dialog .sub { color:var(--muted); padding:0 18px 10px; margin:0; }
+  .dialog .body { padding:0 18px 4px; }
+  .pick { border:1px solid var(--line); border-radius:9px; max-height:300px; overflow:auto; }
+  .pick label { display:flex; gap:10px; align-items:flex-start; padding:8px 12px; border-bottom:1px solid var(--line2); cursor:pointer; }
+  .pick label:last-child { border-bottom:0; }
+  .pick label:hover { background:#f5f7fa; }
+  .pick input { margin-top:3px; width:15px; height:15px; accent-color:var(--accent); }
+  .pick .nm { font-weight:600; word-break:break-all; }
+  .pick .meta { color:var(--muted); font-size:12px; }
+  .tools { display:flex; gap:14px; margin:8px 0 12px; }
+  .field { margin:4px 0 12px; }
+  .field label { display:block; font-weight:600; margin-bottom:4px; }
+  .field input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px; }
+  .field .hint { color:var(--muted); font-size:12px; margin-top:3px; }
+  .preview { font-weight:600; word-break:break-all; }
+  .preview.mut { font-weight:400; }
+  .dialog .foot { display:flex; justify-content:flex-end; gap:8px; padding:12px 18px 16px; border-top:1px solid var(--line2); margin-top:6px; }
+  .warnline { color:var(--warn); font-size:12.5px; margin-top:6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Release Package</h1>
+    <nav class="tabs" id="tabs" role="tablist" aria-label="Mode">
+      <button role="tab" data-view="single" class="on" aria-selected="true">Drawing</button>
+      <button role="tab" data-view="batch" aria-selected="false">Batch</button>
+      <button role="tab" data-view="step" aria-selected="false">STEP files</button>
+    </nav>
+  </header>
+  <p class="where hidden" id="where">Saving to <span id="wdText"></span><button class="link" id="wdChange" type="button">Change</button></p>
+
+  <div class="upd hidden" id="upd" role="status" aria-live="polite"></div>
+  <div id="msg"></div>
+
+  <section id="singleView">
+    <div class="panel solo">
+      <h2 class="dwg" id="iDrawing">Connecting to Creo&hellip;</h2>
+      <div class="facts" id="iFacts"></div>
+      <div class="files lg" id="sFiles"></div>
+      <div class="out" id="iPkg"></div>
+      <div class="solo-foot">
+        <button class="primary" id="startBtn" disabled>Create package</button>
+        <span class="mut" id="sNote"></span>
+      </div>
+    </div>
+  </section>
+
+  <section id="batchView" class="hidden"></section>
+  <section id="stepView" class="hidden"></section>
+
+  <footer>
+    <span id="verText">v1.5.2</span>
+    <button class="link" id="selfTestBtn" type="button" title="Checks PowerShell, the working folder and zipping. Log: %TEMP%\ReleasePackage\last_run.log">Test setup</button>
+  </footer>
+</div>
+
+<!-- STEP choice dialog (single drawing) -->
+<div class="overlay hidden" id="dlg" role="dialog" aria-modal="true" aria-labelledby="dlgTitle">
+  <div class="dialog">
+    <h2 id="dlgTitle">Select all the files you need STP files for</h2>
+    <p class="sub" id="dlgSub"></p>
+    <div class="body">
+      <div id="pickWrap">
+        <div class="pick" id="pickList"></div>
+        <div class="tools">
+          <button class="link" id="selAll" type="button">Select all</button>
+          <button class="link" id="selNone" type="button">Select none</button>
+        </div>
+      </div>
+      <div class="field">
+        <label for="revInput">Revision</label>
+        <input id="revInput" autocomplete="off" spellcheck="false">
+        <div class="hint" id="revHint"></div>
+      </div>
+      <div class="field">
+        <label>Package</label>
+        <div class="preview" id="pkgPreview"></div>
+      </div>
+      <div class="warnline hidden" id="noStepWarn">No STP files selected. The package will have the PDF and DXF only.</div>
+    </div>
+    <div class="foot">
+      <button id="dlgCancel" type="button">Cancel</button>
+      <button class="primary" id="dlgOk" type="button">Create package</button>
+    </div>
+  </div>
+</div>
+
+<script type="text/creojs">
+/* ===== Runs inside Creo (Creo.js). Called from the page as CreoJS.<name>(...) ===== */
+
+function getSession() {
+  return pfcGetCurrentSessionWithCompatibility(pfcCreoCompatibility.C3Compatible);
+}
+function errText(e) {
+  if (!e) return "unknown error";
+  if (e.message) return String(e.message);
+  return String(e);
+}
+// Creo.js sequences may be real arrays or Count/Item collections.
+function toArray(seq) {
+  if (!seq) return [];
+  if (Array.isArray(seq)) return seq;
+  var out = [], i;
+  if (typeof seq.length === "number") { for (i = 0; i < seq.length; i++) out.push(seq[i]); return out; }
+  if (typeof seq.Count === "number") { for (i = 0; i < seq.Count; i++) out.push(seq.Item(i)); return out; }
+  return out;
+}
+function isSolid(m) {
+  return m && (m.Type === pfcModelType.MDL_PART || m.Type === pfcModelType.MDL_ASSEMBLY);
+}
+function modelKey(m) {
+  return String(m.FileName || m.InstanceName || "").toLowerCase();
+}
+
+// Reads a parameter as text, or null if missing/empty.
+function paramText(model, name) {
+  var p = null, v = null, d = null;
+  try { p = model.GetParam(name); } catch (e) { return null; }
+  if (!p) return null;
+  try { v = p.Value; } catch (e) { return null; }
+  if (!v) return null;
+  try { d = v.discr; } catch (e) {}
+  var s = null;
+  try {
+    if (d === pfcParamValueType.PARAM_STRING) s = v.StringValue;
+    else if (d === pfcParamValueType.PARAM_INTEGER) s = String(v.IntValue);
+    else if (d === pfcParamValueType.PARAM_DOUBLE) s = String(v.DoubleValue);
+  } catch (e) {}
+  if (s === null) { try { if (typeof v.StringValue === "string") s = v.StringValue; } catch (e) {} }
+  if (s === null || s === undefined) return null;
+  s = String(s).trim();
+  if (!s || s === "-" || s === "*") return null;
+  return s;
+}
+
+// Revision = the drawing's own DRAWING_REV parameter (set REV_PARAM to your own revision parameter).
+// Nothing else is used automatically: if DRAWING_REV is missing or empty the user is asked, and the
+// Windchill values are only shown as a hint, because Windchill revision/version can differ from the drawing rev.
+var REV_PARAM = "DRAWING_REV";
+var REV_HINT_PARAMS = ["PTC_WM_REVISION", "PTC_WM_VERSION"];
+function drawingRevision(dwg) {
+  var v = paramText(dwg, REV_PARAM);
+  if (v) return { rev: { value: v, source: REV_PARAM }, revHint: "" };
+  var hints = [];
+  for (var i = 0; i < REV_HINT_PARAMS.length; i++) {
+    var h = paramText(dwg, REV_HINT_PARAMS[i]);
+    if (h) hints.push(REV_HINT_PARAMS[i] + " = " + h);
+  }
+  return { rev: null, revHint: REV_PARAM + " is not set on this drawing" + (hints.length ? " (Windchill: " + hints.join(", ") + ")" : "") };
+}
+
+function getReleaseContext() {
+  var s = getSession();
+  var dwg = null;
+  try { dwg = s.CurrentModel; } catch (e) {}
+  if (!dwg) return { ok: false, code: "NO_MODEL", error: "No model is open in the active Creo window." };
+  if (dwg.Type !== pfcModelType.MDL_DRAWING) {
+    return { ok: false, code: "NOT_DRAWING", error: "The active window is not a drawing.", activeName: String(dwg.InstanceName) };
+  }
+  var wd = "";
+  try { wd = String(s.GetCurrentDirectory()); } catch (e) {}
+  var d = describeDrawing(dwg);
+  d.workingDirectory = wd;
+  return d;
+}
+
+// Everything the page needs to know about one drawing (used by single and batch mode).
+function describeDrawing(dwg) {
+  var listError = null, all = [];
+  try { all = toArray(dwg.ListModels()); } catch (e) { listError = errText(e); }
+
+  var models = [], solids = [], seen = {};
+  for (var i = 0; i < all.length; i++) {
+    var m = all[i];
+    if (!isSolid(m)) continue;
+    var key = modelKey(m);
+    if (seen[key]) continue;
+    seen[key] = true;
+    solids.push(m);
+    var gen = /<([^>]+)>/.exec(String(m.FileName || ""));
+    models.push({
+      key: key,
+      name: String(m.InstanceName).toUpperCase(),
+      generic: gen ? gen[1].toUpperCase() : null,
+      type: m.Type === pfcModelType.MDL_ASSEMBLY ? "Assembly" : "Part"
+    });
+  }
+
+  var sheets = 0;
+  try { sheets = Number(dwg.NumberOfSheets) || 0; } catch (e) {}
+  var revInfo = drawingRevision(dwg);
+  return {
+    ok: true,
+    sheets: sheets,
+    drawing: {
+      name: String(dwg.InstanceName).toUpperCase(),
+      // Base name Creo uses for Save As / Publish output, e.g. dwg-1001-bracket-main
+      fileBase: String(dwg.FileName || dwg.InstanceName).replace(/\.drw(\.\d+)?$/i, "").toLowerCase()
+    },
+    models: models,
+    rev: revInfo.rev,
+    revHint: revInfo.revHint,
+    listError: listError
+  };
+}
+
+// Finds a drawing by name: already in session, else retrieved (workspace / working folder / search path).
+function findDrawing(name) {
+  var s = getSession(), m = null;
+  try { m = s.GetModel(name, pfcModelType.MDL_DRAWING); } catch (e) {}
+  if (!m) {
+    try { m = s.RetrieveModel(pfcModelDescriptor.Create(pfcModelType.MDL_DRAWING, name, "")); }
+    catch (e) { return { error: errText(e) }; }
+  }
+  if (!m) return { error: "not found" };
+  return { model: m };
+}
+
+// Exports STEP for the chosen model keys (models on a drawing) into the working directory.
+// drawingName given (batch) = that drawing; otherwise the active window's drawing.
+function exportSteps(keys, drawingName) {
+  var s = getSession();
+  var dwg = null;
+  if (drawingName) {
+    var f = findDrawing(drawingName);
+    if (!f.model) return { ok: false, error: "Drawing " + drawingName + " not found: " + f.error };
+    dwg = f.model;
+  } else {
+    try { dwg = s.CurrentModel; } catch (e) {}
+    if (!dwg || dwg.Type !== pfcModelType.MDL_DRAWING) {
+      return { ok: false, error: "The drawing is no longer the active window. Click into the drawing and try again." };
+    }
+  }
+  var want = {}, i;
+  for (i = 0; i < keys.length; i++) want[keys[i]] = true;
+  var all = toArray(dwg.ListModels());
+  var results = [];
+  for (i = 0; i < all.length; i++) {
+    var m = all[i];
+    if (!isSolid(m)) continue;
+    var key = modelKey(m);
+    if (!want[key]) continue;
+    delete want[key];
+    var r = exportOneStep(m);
+    r.key = key;
+    results.push(r);
+  }
+  for (var k in want) {
+    if (want.hasOwnProperty(k)) results.push({ key: k, name: k.toUpperCase(), ok: false, error: "No longer on the drawing (was it removed or erased from session?)" });
+  }
+  return { ok: true, results: results };
+}
+
+// One STEP file for a part or assembly, written to the working directory as <name>.stp.
+// Assemblies: one file keeping the assembly structure; flat file if that isn't supported.
+function exportOneStep(m) {
+  var name = String(m.InstanceName);
+  var file = name.toLowerCase() + ".stp";
+  var t0 = Date.now();
+  var configs = m.Type === pfcModelType.MDL_ASSEMBLY
+    ? [["single file", pfcAssemblyConfiguration.EXPORT_ASM_SINGLE_FILE], ["flat file", pfcAssemblyConfiguration.EXPORT_ASM_FLAT_FILE]]
+    : [["part", pfcAssemblyConfiguration.EXPORT_ASM_FLAT_FILE]];
+  var done = null, lastErr = null;
+  for (var c = 0; c < configs.length && !done; c++) {
+    try {
+      var flags = pfcGeometryFlags.Create();
+      flags.AsSolids = true;
+      m.Export(file, pfcSTEP3DExportInstructions.Create(configs[c][1], flags));
+      done = configs[c][0];
+    } catch (e) { lastErr = e; }
+  }
+  if (done) return { name: name.toUpperCase(), file: file, ok: true, mode: done, ms: Date.now() - t0 };
+  return { name: name.toUpperCase(), file: file, ok: false, error: errText(lastErr) };
+}
+
+// STEP page: a part or assembly by name (type "prt", "asm" or "" = try part, then assembly).
+// Uses the model already in session, else retrieves it (workspace / working folder / search path).
+function exportStepModel(name, type) {
+  var s = getSession();
+  var types = type === "asm" ? [pfcModelType.MDL_ASSEMBLY]
+            : type === "prt" ? [pfcModelType.MDL_PART]
+            : [pfcModelType.MDL_PART, pfcModelType.MDL_ASSEMBLY];
+  var m = null, lastErr = null, i;
+  for (i = 0; i < types.length && !m; i++) { try { m = s.GetModel(name, types[i]); } catch (e) { m = null; } }
+  for (i = 0; i < types.length && !m; i++) {
+    try { m = s.RetrieveModel(pfcModelDescriptor.Create(types[i], name, "")); } catch (e) { m = null; lastErr = e; }
+  }
+  if (!m) return { ok: false, name: String(name).toUpperCase(), error: "Not found in the workspace, working folder or session" + (lastErr ? " (" + errText(lastErr) + ")" : "") };
+  var r = exportOneStep(m);
+  r.type = m.Type === pfcModelType.MDL_ASSEMBLY ? "asm" : "prt";
+  return r;
+}
+
+// ----- batch helpers -----
+function countWindowsIn(s) {
+  try { return toArray(s.ListWindows()).length; } catch (e) { return -1; }
+}
+function countWindows() { return { count: countWindowsIn(getSession()) }; }
+
+function getSessionInfo() {
+  var s = getSession(), wd = "";
+  try { wd = String(s.GetCurrentDirectory()); } catch (e) {}
+  return { ok: true, workingDirectory: wd, windows: countWindowsIn(s) };
+}
+
+// Creo's own file dialog. Returns the full path.
+// Cancel comes back as an exception (e.g. XToolkitUserAbort). Any exception after the dialog was on
+// screen counts as Cancel, so the dialog is never shown twice; only an instant rejection (a filter
+// Creo doesn't accept) moves on to a simpler filter.
+function pickListFile() {
+  var s = getSession();
+  var filters = ["*.csv,*.xlsx,*.txt", "*.csv", "*"];
+  var lastErr = null;
+  for (var i = 0; i < filters.length; i++) {
+    var t0 = Date.now();
+    try {
+      var o = pfcFileOpenOptions.Create(filters[i]);
+      try { o.DefaultPath = s.GetCurrentDirectory(); } catch (e0) {}
+      var p = s.UIOpenFile(o);
+      if (!p) return { ok: false, cancelled: true };
+      return { ok: true, path: String(p) };
+    } catch (e) {
+      var m = errText(e);
+      if (/quit|cancel|abort/i.test(m) || Date.now() - t0 > 1500) return { ok: false, cancelled: true, detail: m };
+      lastErr = m;
+    }
+  }
+  return { ok: false, error: lastErr };
+}
+
+function prescanDrawing(name) {
+  var f = findDrawing(name);
+  if (!f.model) return { ok: false, error: f.error };
+  if (f.model.Type !== pfcModelType.MDL_DRAWING) return { ok: false, error: "not a drawing" };
+  return describeDrawing(f.model);
+}
+
+// Tries every way Creo.js offers to bring a window forward; returns the ones that didn't throw.
+// In synchronous mode Creo only switches windows after control returns to it, so callers re-check later.
+function activateWindowHandle(win) {
+  if (!win) return "";
+  var s = getSession(), used = [];
+  try { if (typeof win.Activate === "function") { win.Activate(); used.push("win.Activate"); } } catch (e) {}
+  try { if (typeof s.SetCurrentWindow === "function") { s.SetCurrentWindow(win); used.push("SetCurrentWindow"); } } catch (e) {}
+  try { s.CurrentWindow = win; used.push("CurrentWindow="); } catch (e) {}
+  return used.join(",");
+}
+
+function findDrawingWindow(s, target) {
+  var wins = [];
+  try { wins = toArray(s.ListWindows()); } catch (e) {}
+  for (var i = 0; i < wins.length; i++) {
+    try {
+      var m = wins[i].Model;
+      if (m && m.Type === pfcModelType.MDL_DRAWING && String(m.InstanceName).toLowerCase() === target) return wins[i];
+    } catch (e) {}
+  }
+  return null;
+}
+
+// Is <name> the drawing in the active window? Optionally asks Creo again to activate its window.
+function activeDrawingIs(name, reactivate) {
+  var s = getSession(), target = String(name).toLowerCase();
+  var cm = null;
+  try { cm = s.CurrentModel; } catch (e) {}
+  var cur = cm ? String(cm.InstanceName) : "";
+  var ok = !!(cm && cm.Type === pfcModelType.MDL_DRAWING && cur.toLowerCase() === target);
+  var how = "";
+  if (!ok && reactivate) how = activateWindowHandle(findDrawingWindow(s, target));
+  return { active: ok, activeName: cur, method: how };
+}
+
+// Shows the drawing in a window and makes it the active one (the PDF/DXF macros act on the active window).
+function openDrawingForBatch(name) {
+  var s = getSession();
+  var target = String(name).toLowerCase();
+  var before = countWindowsIn(s);
+  var win = findDrawingWindow(s, target), wasOpen = !!win;
+  if (!win) {
+    try { win = s.OpenFile(pfcModelDescriptor.Create(pfcModelType.MDL_DRAWING, name, "")); }
+    catch (e) { return { ok: false, error: errText(e) }; }
+  }
+  var how = activateWindowHandle(win);
+  var a = activeDrawingIs(name, false);
+  return { ok: true, wasOpen: wasOpen, active: a.active, activeName: a.activeName, method: how,
+           windowsBefore: before, windowsAfter: countWindowsIn(s) };
+}
+
+// ----- what the Batch / STEP pages list: Windchill workspace + working folder + in session -----
+// kind "drw" = drawings, "solid" = parts and assemblies. Items: { name, type: drw|prt|asm, src: [ws|wd|ses] }
+function fileBaseName(p) {
+  var t = String(p).replace(/\\/g, "/");
+  t = t.substring(t.lastIndexOf("/") + 1);
+  return t.replace(/\.(drw|prt|asm)(\.\d+)?$/i, "");
+}
+function fileTypeOf(p) {
+  var m = /\.(drw|prt|asm)(\.\d+)?$/i.exec(String(p));
+  return m ? m[1].toLowerCase() : "";
+}
+function propOf(obj, name, getter) {
+  try { var v = obj[name]; if (v !== undefined && v !== null && typeof v !== "function") return String(v); } catch (e) {}
+  try { if (typeof obj[getter] === "function") return String(obj[getter]()); } catch (e) {}
+  return "";
+}
+function listFilesIn(s, pattern, path) {
+  var opt = (typeof pfcFileListOpt !== "undefined" && pfcFileListOpt.FILE_LIST_LATEST !== undefined) ? pfcFileListOpt.FILE_LIST_LATEST : 1;
+  return toArray(s.ListFiles(pattern, opt, path));
+}
+function listWorkspace(kind) {
+  var s = getSession(), map = {}, sources = [];
+  var solid = kind === "solid";
+  var patterns = solid ? ["*.prt", "*.asm"] : ["*.drw"];
+  var mtypes = solid ? [[pfcModelType.MDL_PART, "prt"], [pfcModelType.MDL_ASSEMBLY, "asm"]] : [[pfcModelType.MDL_DRAWING, "drw"]];
+  function add(name, type, src) {
+    if (!name || !type) return;
+    var k = String(name).toLowerCase() + "." + type;
+    if (!map[k]) map[k] = { name: String(name).toUpperCase(), type: type, src: {} };
+    map[k].src[src] = true;
+  }
+  function addFiles(path, src) {
+    var n = 0;
+    for (var p = 0; p < patterns.length; p++) {
+      var files = listFilesIn(s, patterns[p], path);
+      for (var i = 0; i < files.length; i++) add(fileBaseName(files[i]), fileTypeOf(files[i]) || patterns[p].substring(2), src);
+      n += files.length;
+    }
+    return n;
+  }
+  // 1. Active Windchill workspace (wtws://<server alias>/<workspace>)
+  var ws = { id: "ws", label: "Workspace", count: 0 };
+  try {
+    var srv = null;
+    try { srv = s.GetActiveServer(); } catch (e0) {}
+    if (!srv) ws.error = "no Windchill server is active in this session";
+    else {
+      var alias = propOf(srv, "Alias", "GetAlias"), wsName = propOf(srv, "ActiveWorkspace", "GetActiveWorkspace");
+      if (!alias || !wsName) ws.error = "no active workspace";
+      else { ws.label = "Workspace " + wsName; ws.count = addFiles("wtws://" + alias + "/" + wsName, "ws"); }
+    }
+  } catch (e) { ws.error = errText(e); }
+  sources.push(ws);
+  // 2. Working folder
+  var wd = { id: "wd", label: "Working folder", count: 0 };
+  try { wd.count = addFiles(String(s.GetCurrentDirectory()), "wd"); } catch (e) { wd.error = errText(e); }
+  sources.push(wd);
+  // 3. Already in session (memory)
+  var ses = { id: "ses", label: "In session", count: 0 };
+  for (var t = 0; t < mtypes.length; t++) {
+    try {
+      var ms = null;
+      try { ms = toArray(s.ListModelsByType(mtypes[t][0])); } catch (e1) { ms = toArray(s.ListModels()); }
+      for (var j = 0; j < ms.length; j++) {
+        try { if (ms[j].Type === mtypes[t][0]) { add(String(ms[j].InstanceName), mtypes[t][1], "ses"); ses.count++; } } catch (e2) {}
+      }
+    } catch (e) { ses.error = errText(e); }
+  }
+  sources.push(ses);
+  var items = [];
+  for (var k in map) if (map.hasOwnProperty(k)) {
+    var src = [];
+    for (var sk in map[k].src) if (map[k].src.hasOwnProperty(sk)) src.push(sk);
+    items.push({ name: map[k].name, type: map[k].type, src: src });
+  }
+  items.sort(function (a, b) { return a.name < b.name ? -1 : a.name > b.name ? 1 : (a.type < b.type ? -1 : a.type > b.type ? 1 : 0); });
+  return { ok: true, items: items, sources: sources };
+}
+function listWorkspaceDrawings() { return listWorkspace("drw"); }
+
+// Connection check: returns immediately if the Creo.js bridge is up.
+function ping() {
+  var s = getSession();
+  return { ok: true, hasSession: !!s };
+}
+
+// Queues a macro (mapkey syntax) into Creo. Returns immediately; Creo plays it afterwards.
+function queueMacro(macro) {
+  getSession().RunMacro(macro);
+  return { queued: true };
+}
+
+// Native folder picker, then make it Creo's working directory.
+function chooseWorkingDirectory() {
+  var s = getSession();
+  try {
+    var dir = s.UISelectDirectory(pfcDirectorySelectionOptions.Create());
+    s.ChangeDirectory(dir);
+    return { ok: true, dir: String(s.GetCurrentDirectory()) };
+  } catch (e) {
+    var m = errText(e);
+    if (/quit|cancel|abort/i.test(m)) return { ok: false, cancelled: true };
+    return { ok: false, error: m };
+  }
+}
+</script>
+
+<script>
+/* ===== Page logic (ordinary browser JS) ===== */
+
+// ---- Recorded mapkey bodies (cleaned). Re-record and paste here if your Creo settings differ. ----
+
+// PDF: File > Save As > PDF, overwrite confirm, all sheets, monochrome, stroke all fonts, no viewer.
+// (Without a window-close step, so your drawing stays open.)
+const PDF_MACRO =
+  "~ Close `main_dlg_cur` `appl_casc`;~ Command `ProCmdModelSaveAs` ;" +
+  "~ Open `file_saveas` `type_option`;~ Close `file_saveas` `type_option`;" +
+  "~ Select `file_saveas` `type_option` 1 `db_617`;" +
+  "~ Activate `file_saveas` `Current Dir`;~ Activate `file_saveas` `OK`;" +
+  "~ Activate `UI Message Dialog` `ok`;" +
+  "~ Select `intf_profile` `pdf_export.pdf_sheets_choice` 1 `current`;" +
+  "~ Select `intf_profile` `pdf_export.pdf_sheets_choice` 1 `all`;" +
+  "~ Select `intf_profile` `pdf_export.pdf_color_depth` 1 `pdf_gray`;" +
+  "~ Select `intf_profile` `pdf_export.pdf_color_depth` 1 `pdf_mono`;" +
+  "~ Select `intf_profile` `pdf_export.PDFMainTab` 1 `pdf_export.PDFContent`;" +
+  "~ Select `intf_profile` `pdf_export.pdf_font_stroke` 1 `pdf_stroke_all`;" +
+  "~ Activate `intf_profile` `pdf_export.pdf_launch_viewer` 1;" +
+  "~ Activate `intf_profile` `pdf_export.pdf_launch_viewer` 0;" +
+  "~ Activate `intf_profile` `OkPshBtn`;~ Activate `main_dlg_cur` `main_dlg_cur`;";
+
+// DXF: Publish > DXF, all sheets as paper-space layouts in ONE file (recorded 2026-10-23).
+//   - ProCmdDwgPubSetDeliverable DXF picks the export type explicitly (Publish otherwise reuses the last type).
+//   - SheetOpt_Group = all_paper -> every sheet becomes a layout (<DRW>_1_1, <DRW>_1_2, ...).
+//   - The recording's folder clicks are replaced by Current Dir; the overwrite OK follows Save OK.
+//   - ProCmdDwgPubCloseExportPvw (from the earlier recording) leaves the Publish preview.
+// A plain "Save As DXF" (ProCmdModelSaveAs + db_137) and the API DXF export both write
+// only the CURRENT sheet, so neither is used.
+const DXF_MACRO =
+  "~ Close `main_dlg_cur` `appl_casc`;~ Command `ProCmdExportPreview` ;" +
+  "~ Command `ProCmdDwgPubSetDeliverable`  `DXF`;" +
+  "~ Command `ProCmdDwgPubSettings` ;" +
+  "~ Select `export_2d_dlg` `ExportOptions_Tab` 1 `Sheets_Layout`;" +
+  "~ Select `export_2d_dlg` `SheetOpt_Group` 1 `all_paper`;" +
+  "~ Activate `export_2d_dlg` `OK_Button`;~ Command `ProCmdDwgPubExport` ;" +
+  "~ Activate `file_saveas` `Current Dir`;~ Activate `file_saveas` `OK`;" +
+  "~ Activate `UI Message Dialog` `ok`;" +
+  "~ Command `ProCmdDwgPubCloseExportPvw`;";
+
+// Last step of the queued macro: collapse Creo's built-in browser (same action as your "xc" mapkey).
+const CLOSE_BROWSER = "~ Activate `main_dlg_cur` `EMBED_BROWSER Close`;";
+
+// Batch: close the drawing window the batch opened, after its files are done.
+const CLOSE_WINDOW = "~ Command `ProCmdWinCloseGroup`;";
+
+const VERSION = "1.5.2";                  // keep equal to the BEGIN line of release_package_mapkey.pro
+const QS = new URLSearchParams(location.search);
+const AUTORUN = QS.get("run") === "1";
+const START_VIEW = QS.get("batch") === "1" ? "batch" : QS.get("step") === "1" ? "step" : "single";
+const BATCH_COOLDOWN_MS = 3000;           // idle time between drawings (Creo crashed without it in the old PDF batch)
+const BATCH_ITEM_TIMEOUT_MS = 5 * 60 * 1000;
+const COLLECT_TIMEOUT_MS = 2 * 60 * 1000;
+const RECENT_RUN_MS = 60 * 1000;
+const MAX_SHOWN = 800;                    // rows drawn at once; the filter narrows bigger lists
+const STEP_CHUNK_CHARS = 1200;            // file names per Collect call (keeps the Windows command line short)
+const state = { ctx: null, busy: false, revOverride: null, files: null };
+const S = { view: "single", wd: "" };
+
+// ---------- helpers ----------
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const plural = (n, word) => n + " " + word + (n === 1 ? "" : "s");
+
+function showMsg(kind, title, html, buttons) {
+  const box = document.createElement("div");
+  box.className = "msg " + kind;
+  box.setAttribute("role", kind === "err" || kind === "warn" ? "alert" : "status");
+  box.innerHTML = "<b class='t'>" + esc(title) + "</b>" + (html || "");
+  if (buttons && buttons.length) {
+    const row = document.createElement("div");
+    row.className = "btns";
+    buttons.forEach((b) => {
+      const el = document.createElement("button");
+      el.type = "button";
+      el.textContent = b.label;
+      if (b.primary) el.className = "primary";
+      el.onclick = b.onClick;
+      row.appendChild(el);
+    });
+    box.appendChild(row);
+  }
+  const host = $("msg");
+  host.innerHTML = "";
+  host.appendChild(box);
+}
+function clearMsg() { $("msg").innerHTML = ""; }
+const detail = (e) => "<p class='detail'>" + esc(e && e.message ? e.message : e) + "</p>";
+
+function today() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, "0");
+  return d.getFullYear() + "-" + p(d.getMonth() + 1) + "-" + p(d.getDate());
+}
+// Characters that are unsafe in a file name or in the Creo macro / command line.
+function cleanToken(s) {
+  return String(s || "").trim().replace(/[\\\/:*?"<>|;'`,%]+/g, "-").replace(/\s+/g, "_").toUpperCase();
+}
+// Drawing number used in the package name. By default the full drawing name is used.
+// To keep only the number part of longer names, set DRAWING_NUMBER_RE to a pattern that matches it, e.g.
+//   /^DWG-\d{4}/i   ->  DWG-1001-BRACKET-MAIN becomes DWG-1001
+const DRAWING_NUMBER_RE = null;
+function drawingNumber(name) {
+  const m = DRAWING_NUMBER_RE ? DRAWING_NUMBER_RE.exec(name) : null;
+  return cleanToken(m ? m[0] : name);
+}
+function packageName(rev) { return packageNameFor(state.ctx.drawing.name, rev); }
+function packageNameFor(drawingName, rev) {
+  const r = cleanToken(rev) || "NA";
+  return drawingNumber(drawingName) + "_REV_" + r + "_" + today();
+}
+function looksLikeFolder(p) {
+  return /^[A-Za-z]:[\\\/]/.test(p) || /^\\\\[^\\]+\\/.test(p);
+}
+function trimSlash(p) { return String(p || "").replace(/[\\\/]+$/, ""); }
+
+// Folder holding this page (and release_package.ps1), as a Windows path.
+function toolFolder() {
+  if (location.protocol !== "file:") return null;
+  let p = decodeURIComponent(location.pathname || "").replace(/^\/+/, "").replace(/\//g, "\\");
+  if (location.host) p = "\\\\" + location.host + "\\" + p;            // UNC share
+  return p.substring(0, p.lastIndexOf("\\"));
+}
+
+// Builds:  powershell ... -Command "& ([scriptblock]::Create(<script text>)) -Mode X -Arg 'v' ..."
+// Running the script text as a scriptblock means PowerShell's script execution policy can't block it.
+function psCall(mode, args) {
+  const folder = toolFolder();
+  if (!folder) throw new Error("This page must be opened from a folder on disk (file:///...), not " + location.href);
+  const bad = /[;"`\r\n]/;
+  const q = (v) => {
+    v = String(v).replace(/\\/g, "/");   // Creo's macro player mangles backslashes; Windows accepts forward slashes
+    if (bad.test(v)) throw new Error("A path or name contains a character Creo macros can't pass on ( ; \" ` ): " + v);
+    return "'" + v.replace(/'/g, "''") + "'";
+  };
+  let cmd = "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"& ([scriptblock]::Create([IO.File]::ReadAllText(" +
+            q(folder + "\\release_package.ps1") + "))) -Mode " + mode;
+  Object.keys(args).forEach((k) => { cmd += " -" + k + " " + q(args[k]); });
+  return "@SYSTEM" + cmd + "\";";
+}
+
+function recentRun(drawing) {
+  try {
+    const r = JSON.parse(localStorage.getItem("rp_last") || "null");
+    if (r && r.drawing === drawing && Date.now() - r.t < RECENT_RUN_MS) return Math.round((Date.now() - r.t) / 1000);
+  } catch (e) {}
+  return 0;
+}
+function markRun(drawing) {
+  try { localStorage.setItem("rp_last", JSON.stringify({ drawing: drawing, t: Date.now() })); } catch (e) {}
+}
+
+// ---------- talking to Creo ----------
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Rejects if Creo doesn't answer in time (a call made before the bridge is ready never resolves).
+function withTimeout(promise, ms, what) {
+  return Promise.race([promise, new Promise((_, rej) => setTimeout(() => rej(new Error(what + " - no answer from Creo after " + ms / 1000 + " s")), ms))]);
+}
+// Waits until the Creo.js bridge answers a trivial call. Safe to retry (read-only).
+async function waitForCreo(totalMs) {
+  const t0 = Date.now();
+  let lastErr = "CreoJS not loaded";
+  while (Date.now() - t0 < totalMs) {
+    if (typeof CreoJS !== "undefined" && CreoJS && typeof CreoJS.ping === "function") {
+      try { await withTimeout(CreoJS.ping(), 3000, "connection check"); return { ok: true, ms: Date.now() - t0 }; }
+      catch (e) { lastErr = e && e.message ? e.message : String(e); }
+    } else {
+      lastErr = typeof CreoJS === "undefined" ? "creojs.js did not load (is it in the same folder as this page?)" : "Creo.js functions not registered yet";
+    }
+    await sleep(500);
+  }
+  return { ok: false, error: lastErr };
+}
+
+// PowerShell 5.1 sometimes serialises arrays as {value:[...], Count:n} - accept both.
+const asArray = (x) => Array.isArray(x) ? x : (x && Array.isArray(x.value) ? x.value : (x == null || x === "" ? [] : [x]));
+const fileUrl = (winPath) => {
+  const p = encodeURI(String(winPath).replace(/\\/g, "/")).replace(/#/g, "%23").replace(/\?/g, "%3F");
+  return p.startsWith("//") ? "file:" + p : "file:///" + p;      // UNC share vs drive letter
+};
+const batchFile = (tok) => trimSlash(S.wd) + "\\~rp_batch_" + tok + ".js";
+const newToken = (p) => p + Date.now().toString(36) + Math.floor(Math.random() * 1296).toString(36);
+
+// Loads a JS data file written by release_package.ps1; resolves with window.__rp[tok] or null.
+function loadData(winPath, tok) {
+  return new Promise((resolve) => {
+    const el = document.createElement("script");
+    let done = false;
+    const finish = () => { if (done) return; done = true; el.remove(); resolve(window.__rp && window.__rp[tok] ? window.__rp[tok] : null); };
+    el.onload = finish; el.onerror = finish;
+    setTimeout(finish, 5000);
+    el.src = fileUrl(winPath) + "?t=" + Date.now();
+    document.head.appendChild(el);
+  });
+}
+async function pollData(winPath, tok, timeoutMs, stillWaiting) {
+  const t0 = Date.now();
+  while (Date.now() - t0 < timeoutMs) {
+    const d = await loadData(winPath, tok);
+    if (d) return d;
+    if (stillWaiting && !(await stillWaiting())) return null;
+    await sleep(1500);
+  }
+  return null;
+}
+
+// ---------- working folder (shared by every tab) ----------
+function setWhere(wd) {
+  S.wd = wd || "";
+  $("wdText").textContent = S.wd || "unknown";
+  $("where").classList.toggle("hidden", !S.wd);
+}
+function folderPrompt(retry) {
+  showMsg("warn", "Choose a folder to save to",
+    "<p>Creo's working directory is a Windchill workspace (<span class='detail'>" + esc(S.wd || "unknown") + "</span>), not a folder on disk.</p>",
+    [{ label: "Choose folder…", primary: true, onClick: () => chooseFolder(retry) }]);
+}
+async function chooseFolder(after) {
+  let r;
+  try { r = await CreoJS.chooseWorkingDirectory(); }
+  catch (e) { showMsg("err", "The folder picker didn't open", detail(e)); return false; }
+  if (!r.ok) { if (!r.cancelled) showMsg("err", "Couldn't change the working directory", detail(r.error)); return false; }
+  setWhere(r.dir);
+  if (state.ctx) state.ctx.workingDirectory = r.dir;
+  clearMsg();
+  if (S.view !== "single") loadList(VIEWS[S.view], true);
+  if (after) after();
+  return true;
+}
+function ensureFolder(retry) {
+  if (looksLikeFolder(S.wd)) return true;
+  folderPrompt(retry);
+  return false;
+}
+$("wdChange").onclick = () => { if (!anyRunning() && !state.busy) chooseFolder(); };
+
+// ---------- file icons ----------
+const SVG_PAGE = "<svg class='pg' viewBox='0 0 22 28' aria-hidden='true'><path class='p' d='M2.7 .7h11.6l7 7v18.6a1 1 0 0 1-1 1H2.7a1 1 0 0 1-1-1V1.7a1 1 0 0 1 1-1z'/><path class='f' d='M14.3 .7v5.9a1 1 0 0 0 1 1h5.9'/></svg>";
+const GLYPH = {
+  ok: "<svg viewBox='0 0 12 12'><path d='M2.8 6.3l2.2 2.2 4.3-4.7'/></svg>",
+  warn: "<svg viewBox='0 0 12 12'><path d='M6 2.8v3.9M6 9.1v.1'/></svg>",
+  err: "<svg viewBox='0 0 12 12'><path d='M3.6 3.6l4.8 4.8M8.4 3.6l-4.8 4.8'/></svg>",
+  skip: "<svg viewBox='0 0 12 12'><path d='M3.2 6h5.6'/></svg>",
+  run: "<svg viewBox='0 0 12 12' class='spin'><path d='M6 1.9A4.1 4.1 0 1 1 1.9 6'/></svg>",
+};
+const STATE_WORD = { wait: "waiting", run: "working", ok: "done", warn: "done, check it", err: "failed", off: "not selected" };
+function fileIcon(label, st, tip, n) {
+  st = st || "wait";
+  const word = label + " " + STATE_WORD[st];
+  return "<span class='fi " + label.toLowerCase() + " " + st + "' role='img' aria-label='" + esc(word) + "' title='" + esc(tip || word) + "'>" + SVG_PAGE +
+         (n > 1 ? "<em>" + n + "</em>" : "") + "<b>" + label + "</b>" + (GLYPH[st] && st !== "wait" ? "<i>" + GLYPH[st] + "</i>" : "") + "</span>";
+}
+function filesHtml(res, large) {
+  return "<span class='files" + (large ? " lg" : "") + "'>" + res.order.map((k) => fileIcon(k, res.c[k].s, res.c[k].t, res.c[k].n)).join("") + "</span>";
+}
+function newRes(order) {
+  const c = {};
+  order.forEach((k) => (c[k] = { s: "wait", t: "", n: 0 }));
+  return { order: order.slice(), c: c };
+}
+
+// =====================================================================================
+// Drawing tab: the active drawing
+// =====================================================================================
+const FILE_TIP = { STP: "STEP of the models you pick", PDF: "PDF, all sheets", DXF: "DXF, all sheets", ZIP: "Folder + ZIP in the working directory" };
+
+function renderSoloFiles() {
+  const r = state.files;
+  if (!r) { $("sFiles").innerHTML = ""; return; }
+  r.order.forEach((k) => { if (!r.c[k].t && r.c[k].s === "wait") r.c[k].t = FILE_TIP[k]; });
+  $("sFiles").innerHTML = r.order.map((k) => fileIcon(k, r.c[k].s, r.c[k].t, r.c[k].n)).join("");
+}
+function soloChip(k, s, t, n) {
+  if (!state.files || !state.files.c[k]) return;
+  state.files.c[k] = { s: s, t: t || FILE_TIP[k], n: n || 0 };
+  renderSoloFiles();
+}
+function resetSoloFiles(withStep) {
+  state.files = newRes(withStep ? ["STP", "PDF", "DXF", "ZIP"] : ["PDF", "DXF", "ZIP"]);
+  renderSoloFiles();
+}
+
+function currentRev() {
+  if (state.revOverride) return state.revOverride;
+  return state.ctx && state.ctx.rev ? state.ctx.rev.value : "";
+}
+function renderInfo() {
+  const c = state.ctx;
+  const num = drawingNumber(c.drawing.name);
+  const rest = c.drawing.name.toUpperCase().startsWith(num) ? c.drawing.name.substring(num.length) : "";
+  $("iDrawing").innerHTML = rest ? esc(num) + "<span>" + esc(rest) + "</span>" : esc(c.drawing.name);
+  const rev = currentRev();
+  const facts = [];
+  facts.push(rev
+    ? "<span class='tag' title='" + esc(c.rev && !state.revOverride ? "From the drawing's " + c.rev.source + " parameter" : "Typed by you") + "'>Rev " + esc(rev) + "</span>"
+    : "<span class='tag need' title='" + esc(c.revHint || "DRAWING_REV is not set") + "'>No revision</span>");
+  if (c.sheets) facts.push("<span>" + plural(c.sheets, "sheet") + "</span>");
+  facts.push("<span>" + plural(c.models.length, "model") + "</span>");
+  if (c.listError) facts.push("<span class='warnt' title='" + esc(c.listError) + "'>Model list incomplete</span>");
+  $("iFacts").innerHTML = facts.join("");
+  $("iPkg").textContent = rev ? packageName(rev) + ".ZIP" : "";
+  setWhere(c.workingDirectory);
+}
+
+async function loadContext() {
+  $("startBtn").disabled = true;
+  if (!state.ctx) $("iDrawing").textContent = "Connecting to Creo…";
+  let ctx;
+  try {
+    const conn = await waitForCreo(20000);
+    if (!conn.ok) throw new Error(conn.error);
+    ctx = await withTimeout(CreoJS.getReleaseContext(), 20000, "Reading the drawing");
+  } catch (e) {
+    $("iDrawing").textContent = "No connection to Creo";
+    $("iFacts").innerHTML = ""; $("iPkg").textContent = ""; state.files = null; renderSoloFiles();
+    showMsg("err", "Can't reach Creo", "<p>Open this page from Creo (mapkey rpk) with the drawing as the active window.</p>" + detail(e),
+      [{ label: "Retry", primary: true, onClick: () => { clearMsg(); loadContext(); } }]);
+    return false;
+  }
+  if (!ctx.ok) {
+    state.ctx = null;
+    $("iDrawing").textContent = ctx.code === "NOT_DRAWING" ? "The active window isn't a drawing" : "No drawing is open";
+    $("iFacts").innerHTML = ctx.code === "NOT_DRAWING" ? "<span>Active window: " + esc(ctx.activeName) + "</span>" : "";
+    $("iPkg").textContent = ""; state.files = null; renderSoloFiles();
+    showMsg("warn", "Make the drawing the active window, then retry", "",
+      [{ label: "Retry", primary: true, onClick: () => { clearMsg(); loadContext(); } }]);
+    return false;
+  }
+  if (!state.ctx || state.ctx.drawing.name !== ctx.drawing.name) state.revOverride = null;  // typed rev belongs to one drawing
+  state.ctx = ctx;
+  state.readAt = Date.now();
+  clearMsg();
+  renderInfo();
+  if (!state.busy) { resetSoloFiles(ctx.models.length > 0); $("sNote").textContent = ""; }
+  $("startBtn").disabled = state.busy;
+  return true;
+}
+
+async function start() {
+  if (state.busy) return;
+  clearMsg();
+  // Re-read so a changed active window is caught (skip if we just read it).
+  if (!state.ctx || Date.now() - (state.readAt || 0) > 3000) { if (!(await loadContext())) return; }
+  const ctx = state.ctx;
+
+  const ago = recentRun(ctx.drawing.name);
+  if (ago) {
+    showMsg("info", "This package was started " + ago + " s ago", "<p>Wait for its Windows popup, or run it again.</p>",
+      [{ label: "Run again", primary: true, onClick: () => { try { localStorage.removeItem("rp_last"); } catch (e) {} start(); } },
+       { label: "Cancel", onClick: clearMsg }]);
+    return;
+  }
+  if (!ensureFolder(start)) return;
+  if (ctx.models.length > 1 || !currentRev()) openDialog();
+  else run(ctx.models.map((m) => m.key), currentRev());
+}
+
+// ---------- STEP choice dialog ----------
+function openDialog() {
+  const ctx = state.ctx;
+  const multi = ctx.models.length > 1;
+  $("pickWrap").classList.toggle("hidden", ctx.models.length === 0);
+  $("dlgTitle").textContent = multi ? "Select all the files you need STP files for" : "Enter the revision";
+  $("dlgSub").textContent = multi ? plural(ctx.models.length, "model") + " on " + ctx.drawing.name
+                                  : "DRAWING_REV isn't set on " + ctx.drawing.name + ".";
+  $("pickList").innerHTML = ctx.models.map((m, i) =>
+    "<label><input type='checkbox' data-key='" + esc(m.key) + "' checked id='pk" + i + "'>" +
+    "<span><span class='nm'>" + esc(m.name) + "</span>" + (m.type === "Assembly" ? " <span class='mut'>assembly</span>" : "") +
+    (m.generic ? "<br><span class='meta'>Instance of " + esc(m.generic) + "</span>" : "") +
+    "</span></label>").join("");
+  $("revInput").value = currentRev();
+  $("revHint").textContent = ctx.rev ? "From the drawing's " + ctx.rev.source + " parameter."
+                                     : (ctx.revHint || "DRAWING_REV isn't set on this drawing") + ".";
+  updateDialog();
+  $("dlg").classList.remove("hidden");
+  (currentRev() ? $("dlgOk") : $("revInput")).focus();
+}
+function checkedKeys() {
+  return Array.from($("pickList").querySelectorAll("input[type=checkbox]")).filter((c) => c.checked).map((c) => c.dataset.key);
+}
+function updateDialog() {
+  const rev = $("revInput").value.trim();
+  $("pkgPreview").textContent = rev ? packageName(rev) + ".ZIP" : "Enter a revision";
+  $("pkgPreview").classList.toggle("mut", !rev);
+  $("dlgOk").disabled = !rev;
+  $("noStepWarn").classList.toggle("hidden", !(state.ctx.models.length && checkedKeys().length === 0));
+}
+function closeDialog() { $("dlg").classList.add("hidden"); }
+
+$("pickList").addEventListener("change", updateDialog);
+$("revInput").addEventListener("input", updateDialog);
+$("revInput").addEventListener("keydown", (e) => { if (e.key === "Enter" && !$("dlgOk").disabled) $("dlgOk").click(); });
+$("selAll").onclick = () => { $("pickList").querySelectorAll("input").forEach((c) => (c.checked = true)); updateDialog(); };
+$("selNone").onclick = () => { $("pickList").querySelectorAll("input").forEach((c) => (c.checked = false)); updateDialog(); };
+$("dlgCancel").onclick = closeDialog;
+$("dlgOk").onclick = () => {
+  const rev = $("revInput").value.trim();
+  if (!rev) return;
+  if (state.ctx.rev && rev !== state.ctx.rev.value) state.revOverride = rev;
+  else if (!state.ctx.rev) state.revOverride = rev;
+  const keys = checkedKeys();
+  closeDialog();
+  renderInfo();
+  run(keys, rev);
+};
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape") return;
+  if (!$("dlg").classList.contains("hidden")) $("dlgCancel").click();
+  else closeMenus(null);
+});
+
+// ---------- the single-drawing run ----------
+async function run(keys, rev) {
+  state.busy = true;
+  $("startBtn").disabled = true;
+  const ctx = state.ctx;
+  const pkg = packageName(rev);
+  const startMs = Date.now();
+  resetSoloFiles(keys.length > 0);
+  $("sNote").textContent = "";
+
+  try {
+    // 1. STEP (synchronous API calls, done before the macro is queued)
+    let stepFiles = [], stepFails = [];
+    if (keys.length) {
+      soloChip("STP", "run", "Exporting " + plural(keys.length, "STEP file"));
+      const r = await CreoJS.exportSteps(keys);
+      if (!r.ok) throw new Error(r.error);
+      stepFiles = r.results.filter((x) => x.ok);
+      stepFails = r.results.filter((x) => !x.ok);
+      const tip = stepFiles.map((x) => "✓ " + x.name + ".STP").concat(stepFails.map((x) => "✗ " + x.name + ": " + x.error)).join("\n");
+      soloChip("STP", stepFails.length ? (stepFiles.length ? "warn" : "err") : "ok", tip, stepFiles.length);
+    }
+
+    // 2+3. One queued macro: placeholders -> PDF -> DXF (all sheets) -> rename/zip -> close browser
+    const wd = trimSlash(ctx.workingDirectory);
+    const macro =
+      psCall("Prepare", { WorkDir: wd, Drawing: ctx.drawing.fileBase }) +
+      PDF_MACRO +
+      DXF_MACRO +
+      psCall("Finish", { WorkDir: wd, Drawing: ctx.drawing.fileBase, Package: pkg,
+                         Steps: stepFiles.map((x) => x.file).join(","),
+                         Failed: stepFails.map((x) => x.name).join(","),
+                         Sheets: String(ctx.sheets || 0), Start: String(startMs) }) +
+      CLOSE_BROWSER;
+    await CreoJS.queueMacro(macro);
+    markRun(ctx.drawing.name);
+
+    ["PDF", "DXF", "ZIP"].forEach((k) => soloChip(k, "run", FILE_TIP[k] + " - Creo is on it"));
+    $("sNote").textContent = "Creo is finishing. A Windows popup confirms the package.";
+    // The page can't see the script finish (it closes itself); stop spinning after a while.
+    clearTimeout(state.zipTimer);
+    state.zipTimer = setTimeout(() => {
+      ["PDF", "DXF", "ZIP"].forEach((k) => { if (state.files && state.files.c[k] && state.files.c[k].s === "run") soloChip(k, "warn", "Not confirmed here. Look for " + pkg + ".ZIP in the working folder, or the log %TEMP%\\ReleasePackage\\last_run.log"); });
+      $("sNote").textContent = "No popup? Check the working folder or the log.";
+    }, 90000);
+  } catch (e) {
+    if (state.files) state.files.order.forEach((k) => { if (state.files.c[k].s === "run" || state.files.c[k].s === "wait") state.files.c[k] = { s: "err", t: e && e.message ? e.message : String(e), n: 0 }; });
+    renderSoloFiles();
+    showMsg("err", "The package wasn't started", detail(e),
+      [{ label: "Try again", primary: true, onClick: () => { state.busy = false; start(); } }]);
+  } finally {
+    state.busy = false;
+    $("startBtn").disabled = false;
+  }
+}
+$("startBtn").onclick = start;
+
+// =====================================================================================
+// Batch tab (drawings) and STEP files tab (parts / assemblies): one list component
+// =====================================================================================
+const VIEWS = {};
+const SRC_TIP = { ws: "In the Windchill workspace", wd: "In the working folder", ses: "Open in this Creo session", list: "From your list" };
+const SVG_SEARCH = "<svg viewBox='0 0 16 16' aria-hidden='true'><circle cx='7' cy='7' r='4.6'/><path d='M10.4 10.4l3.6 3.6'/></svg>";
+const SVG_RELOAD = "<svg viewBox='0 0 16 16' aria-hidden='true'><path d='M13.2 6.2A5.4 5.4 0 1 0 13.4 9.8'/><path d='M13.6 2.6v3.8H9.8'/></svg>";
+
+function listViewHtml(p, kind) {
+  const drw = kind === "drw";
+  return "<div class='panel'>" +
+    "<div class='bar'>" +
+      "<label class='search'>" + SVG_SEARCH + "<input id='" + p + "Filter' type='search' placeholder='" + (drw ? "Filter drawings" : "Filter parts and assemblies") + "  (* = any text)' autocomplete='off' spellcheck='false' aria-label='Filter'></label>" +
+      (drw ? "" : "<div class='seg' id='" + p + "Type' role='group' aria-label='Type'><button type='button' data-t='' class='on'>All</button><button type='button' data-t='prt'>Parts</button><button type='button' data-t='asm'>Assemblies</button></div>") +
+      "<button type='button' class='tog' id='" + p + "SelOnly' aria-pressed='false'>Selected</button>" +
+      "<button type='button' class='tog' id='" + p + "PasteBtn' aria-expanded='false'>Add from list</button>" +
+      "<button type='button' class='icon' id='" + p + "Reload' title='Reload the list' aria-label='Reload the list'>" + SVG_RELOAD + "</button>" +
+    "</div>" +
+    "<div class='paste hidden' id='" + p + "Paste'>" +
+      "<textarea id='" + p + "PasteText' spellcheck='false' aria-label='Names' placeholder='" +
+        (drw ? "One drawing per line (a column copied from Excel works)&#10;DWG-1001-BRACKET-MAIN&#10;DWG-2001-COVER, B" : "One part or assembly per line (a column copied from Excel works)&#10;DEMO_GUIDE_4X10&#10;FRAME-ASM-3001.asm") + "'></textarea>" +
+      "<div class='btns'><button type='button' class='primary' id='" + p + "PasteAdd'>Select these</button><button type='button' id='" + p + "PickFile'>Import CSV or Excel…</button>" +
+        (drw ? "<span class='mut small'>A revision can follow the name after a comma or tab.</span>" : "") + "</div>" +
+    "</div>" +
+    "<div class='tablewrap' id='" + p + "Wrap'><table class='lt'><thead><tr><th class='c'><input type='checkbox' id='" + p + "All' title='Select all shown' aria-label='Select all shown'></th>" +
+      (drw ? "<th>Drawing</th><th>Rev</th><th>STP</th>" : "<th>Model</th><th>Type</th>") + "<th aria-label='Result'></th></tr></thead>" +
+      "<tbody id='" + p + "Rows'></tbody></table><div class='empty' id='" + p + "Empty'></div></div>" +
+    "<div class='actbar'><div class='info' id='" + p + "Info' aria-live='polite'></div><div class='acts'>" +
+      (drw ? "<button type='button' class='primary' data-act='pkg'>Create packages</button><button type='button' data-act='pdf'>PDF only</button><button type='button' data-act='step'>STEP only</button>"
+           : "<button type='button' class='primary' data-act='model'>Create STEP files</button>") +
+      "<button type='button' class='hidden' id='" + p + "Stop'>Stop</button><button type='button' class='hidden' id='" + p + "Open'>Open folder</button>" +
+    "</div></div><div class='progress'><div id='" + p + "Prog'></div></div>" +
+  "</div>";
+}
+
+function makeView(p, kind, host) {
+  const V = { p: p, kind: kind, items: [], map: new Map(), loaded: false, loading: false, loadErr: "", sources: [],
+              selOnly: false, type: "", running: false, stop: false, scanning: false, tally: null, folder: null, ran: false };
+  $(host).innerHTML = listViewHtml(p, kind);
+  wireView(V);
+  return V;
+}
+const anyRunning = () => Object.keys(VIEWS).some((k) => VIEWS[k].running);
+const isDrw = (V) => V.kind === "drw";
+
+function newItem(V, name, type, src) {
+  const it = { i: V.items.length, key: name + "|" + type, name: name, type: type, src: src.slice(), sel: false,
+               scan: null, d: null, scanErr: "", rev: "", revSrc: "", keys: [], need: false, res: null, note: "", noteCls: "", noteTip: "", busy: false };
+  V.items.push(it);
+  V.map.set(it.key, it);
+  return it;
+}
+function sortItems(V) {
+  V.items.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : (a.type < b.type ? -1 : a.type > b.type ? 1 : 0));
+  V.items.forEach((x, i) => (x.i = i));
+}
+
+async function loadList(V, force) {
+  if (V.loading || (V.loaded && !force)) return;
+  V.loading = true; V.loadErr = "";
+  render(V);
+  try {
+    const r = await withTimeout(CreoJS.listWorkspace(V.kind), 120000, "Listing the workspace");
+    const old = V.map;
+    V.items = []; V.map = new Map();
+    asArray(r.items).forEach((x) => {
+      const name = String(x.name).toUpperCase(), type = String(x.type || (isDrw(V) ? "drw" : ""));
+      const prev = old.get(name + "|" + type);
+      if (prev) { prev.src = asArray(x.src).concat(prev.src.includes("list") ? ["list"] : []); prev.i = V.items.length; V.items.push(prev); V.map.set(prev.key, prev); }
+      else newItem(V, name, type, asArray(x.src));
+    });
+    old.forEach((it, k) => { if (!V.map.has(k) && (it.sel || it.src.includes("list"))) { V.items.push(it); V.map.set(k, it); } });
+    sortItems(V);
+    V.sources = asArray(r.sources);
+    V.loaded = true;
+  } catch (e) {
+    V.loadErr = e && e.message ? e.message : String(e);
+  } finally {
+    V.loading = false;
+    render(V);
+  }
+}
+
+// Filter words: every word must match. A word is found anywhere in the name; "*" stands for any text
+// (none or more characters), so *12p*30* and 12p*30 both find BRKT-12P-STIFFENER-30.
+function filterTests(text) {
+  return String(text || "").trim().toLowerCase().split(/\s+/).filter(Boolean).map((t) => {
+    if (t.indexOf("*") < 0) return (name) => name.includes(t);
+    const rx = new RegExp(t.split("*").map((part) => part.replace(/[.+?^${}()|[\]\\]/g, "\\$&")).join(".*"));
+    return (name) => rx.test(name);
+  });
+}
+function shown(V) {
+  const tests = filterTests($(V.p + "Filter").value);
+  return V.items.filter((it) => {
+    if ((V.selOnly && !it.sel) || (V.type && it.type !== V.type)) return false;
+    const name = it.name.toLowerCase();
+    return tests.every((test) => test(name));
+  });
+}
+function rowId(V, it) { return V.p + "r" + it.i; }
+function rowCls(it) { return (it.sel ? "sel" : "") + (it.busy ? " busy" : ""); }
+
+function render(V) {
+  closeMenus(null);
+  const list = shown(V), part = list.slice(0, MAX_SHOWN);
+  $(V.p + "Rows").innerHTML = part.map((it) => "<tr id='" + rowId(V, it) + "' data-i='" + it.i + "' class='" + rowCls(it) + "'>" + rowCells(V, it) + "</tr>").join("");
+  let note = "", cls = "";
+  const ws = V.sources.find((x) => x.id === "ws");
+  if (V.loading && !V.items.length) note = "Reading the workspace…";
+  else if (V.loadErr && !V.items.length) { note = "The list couldn't be read: " + V.loadErr; cls = "err"; }
+  else if (V.loaded && !V.items.length) note = (isDrw(V) ? "No drawings" : "No parts or assemblies") + " in the workspace, the working folder or this session. Use Add from list.";
+  else if (V.items.length && !list.length) note = V.selOnly ? "Nothing selected yet." : "Nothing matches the filter.";
+  else if (list.length > part.length) note = "Showing " + part.length + " of " + list.length + ". Type in the filter to narrow the list.";
+  if (V.loaded && ws && ws.error && !V.selOnly) note += (note ? " " : "") + "Windchill workspace not available (" + ws.error + "); showing the working folder and session.";
+  $(V.p + "Empty").textContent = note;
+  $(V.p + "Empty").className = "empty" + (cls ? " " + cls : "");
+  $(V.p + "SelOnly").setAttribute("aria-pressed", String(V.selOnly));
+  updateHead(V);
+  updateInfo(V);
+}
+
+function rowCells(V, it) {
+  const lock = V.running ? " disabled" : "";
+  let h = "<td class='c'><input type='checkbox' class='sel' aria-label='Select " + esc(it.name) + "'" + (it.sel ? " checked" : "") + lock + "></td>";
+  h += "<td class='nm' title='" + esc(it.src.map((k) => SRC_TIP[k] || k).join("\n")) + "'>" + esc(it.name) + "</td>";
+  if (isDrw(V)) {
+    let rv = "", sp = "";
+    if (it.sel && (it.scan === "queued" || it.scan === "run")) rv = "<span class='spin-s' title='Reading the drawing'></span>";
+    else if (it.sel && it.scan === "ok") {
+      const tip = it.revSrc === "list" ? "From your list" : it.revSrc === "typed" ? "Typed by you" : it.revSrc ? "From the drawing's " + it.revSrc + " parameter" : (it.d.revHint || "DRAWING_REV isn't set") + ". Type the revision.";
+      rv = "<input class='rev" + (it.need && !it.rev ? " need" : "") + "' value='" + esc(it.rev) + "' aria-label='Revision of " + esc(it.name) + "' title='" + esc(tip) + "' spellcheck='false'" + lock + ">";
+      sp = stpCell(it, lock);
+    }
+    h += "<td class='rv'>" + rv + "</td><td class='sp'>" + sp + "</td>";
+  } else {
+    h += "<td class='ty'>" + (it.type === "asm" ? "Assembly" : it.type === "prt" ? "Part" : "") + "</td>";
+  }
+  return h + "<td class='res'>" + resHtml(V, it) + "</td>";
+}
+function stpCell(it, lock) {
+  const ms = it.d.models;
+  if (!ms.length) return "<span class='mut' title='No parts or assemblies on this drawing'>none</span>";
+  const n = ms.filter((m) => it.keys.includes(m.key)).length;
+  return "<details class='pickm'><summary title='Choose the STP files'>" + n + " of " + ms.length + "</summary><div class='menu'>" +
+    "<p>Select all the files you need STP files for</p>" +
+    ms.map((m) => "<label><input type='checkbox' data-key='" + esc(m.key) + "'" + (it.keys.includes(m.key) ? " checked" : "") + lock + "><span>" + esc(m.name) +
+      (m.type === "Assembly" ? " <span class='mut'>assembly</span>" : "") + (m.generic ? "<br><span class='mut small'>Instance of " + esc(m.generic) + "</span>" : "") + "</span></label>").join("") +
+    "</div></details>";
+}
+function resHtml(V, it) {
+  if (isDrw(V) && it.sel && it.scan === "err") return "<span class='rn err' style='margin-left:0' title='" + esc(it.scanErr) + "'>Not found</span>";
+  if (!it.res) return "";
+  return filesHtml(it.res, false) + (it.note ? "<span class='rn " + (it.noteCls || "err") + "' title='" + esc(it.noteTip || it.note) + "'>" + esc(it.note) + "</span>" : "");
+}
+function updateRow(V, it) {
+  const tr = $(rowId(V, it));
+  if (!tr) return;
+  tr.className = rowCls(it);
+  tr.innerHTML = rowCells(V, it);
+}
+function updateRes(V, it) {
+  const tr = $(rowId(V, it));
+  if (!tr) return;
+  tr.className = rowCls(it);
+  tr.lastElementChild.innerHTML = resHtml(V, it);
+}
+function updateHead(V) {
+  const part = shown(V).slice(0, MAX_SHOWN), all = $(V.p + "All");
+  const n = part.filter((x) => x.sel).length;
+  all.checked = part.length > 0 && n === part.length;
+  all.indeterminate = n > 0 && n < part.length;
+  all.disabled = V.running || !part.length;
+}
+function updateInfo(V) {
+  const sel = V.items.filter((x) => x.sel);
+  const scanning = sel.filter((x) => x.scan === "queued" || x.scan === "run").length;
+  const missing = isDrw(V) ? sel.filter((x) => x.scan === "err").length : 0;
+  const ready = isDrw(V) ? sel.filter((x) => x.scan === "ok").length : sel.length;
+  if (!V.running) {
+    let h;
+    if (V.tally) h = tallyHtml(V.tally);
+    else if (!sel.length) h = "<span class='mut'>" + (isDrw(V) ? "Select drawings in the list" : "Select parts and assemblies in the list") + "</span>";
+    else h = "<b>" + sel.length + "</b> selected" + (scanning ? "<span class='mut'>, reading " + scanning + "…</span>" : "") + (missing ? "<span class='errt'>, " + missing + " not found</span>" : "");
+    $(V.p + "Info").innerHTML = h;
+  }
+  document.querySelectorAll("#" + (isDrw(V) ? "batchView" : "stepView") + " [data-act]").forEach((b) => {
+    b.disabled = V.running || !ready || scanning > 0;
+    b.classList.toggle("hidden", V.running);
+  });
+}
+function tallyHtml(t) {
+  const part = (k, n, word) => n ? "<span class='tl " + k + "' title='" + n + " " + word + "'><i>" + GLYPH[k] + "</i>" + n + "</span>" : "";
+  return part("ok", t.ok, "done") + part("warn", t.warn, "done, check them") + part("err", t.err, "failed") + part("skip", t.skip, "skipped");
+}
+
+function setSel(V, it, on) {
+  it.sel = on;
+  it.need = false;
+  if (isDrw(V)) {
+    if (on && !it.scan) it.scan = "queued";
+    else if (!on && it.scan === "queued") it.scan = null;
+  }
+}
+function closeMenus(except) {
+  document.querySelectorAll("details.pickm[open]").forEach((d) => { if (d !== except) d.open = false; });
+}
+
+function wireView(V) {
+  const p = V.p, rows = $(p + "Rows");
+  $(p + "Filter").addEventListener("input", () => render(V));
+  $(p + "SelOnly").onclick = () => { V.selOnly = !V.selOnly; render(V); };
+  $(p + "Reload").onclick = () => { if (!V.running) loadList(V, true); };
+  $(p + "PasteBtn").onclick = () => {
+    const open = $(p + "Paste").classList.toggle("hidden") === false;
+    $(p + "PasteBtn").setAttribute("aria-expanded", String(open));
+    if (open) $(p + "PasteText").focus();
+  };
+  $(p + "PasteAdd").onclick = () => {
+    if (V.running) return;
+    const list = parseNames($(p + "PasteText").value);
+    if (!list.length) { $(p + "PasteText").focus(); return; }
+    addNames(V, list);
+    $(p + "PasteText").value = "";
+  };
+  $(p + "PasteText").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.ctrlKey) $(p + "PasteAdd").click(); });
+  $(p + "PickFile").onclick = () => importFile(V);
+  if (!isDrw(V)) {
+    $(p + "Type").addEventListener("click", (e) => {
+      const b = e.target.closest("button[data-t]");
+      if (!b) return;
+      V.type = b.dataset.t;
+      $(p + "Type").querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b));
+      render(V);
+    });
+  }
+  $(p + "All").addEventListener("change", (e) => {
+    if (V.running) return;
+    const part = shown(V).slice(0, MAX_SHOWN);
+    const on = !part.every((x) => x.sel);
+    part.forEach((it) => setSel(V, it, on));
+    V.tally = null;
+    render(V);
+    if (on) pumpScan(V);
+  });
+  rows.addEventListener("change", (e) => {
+    const t = e.target, tr = t.closest("tr"), it = tr && V.items[Number(tr.dataset.i)];
+    if (!it || V.running) return;
+    if (t.classList.contains("sel")) {
+      setSel(V, it, t.checked);
+      V.tally = null;
+      updateRow(V, it); updateHead(V); updateInfo(V);
+      if (t.checked) pumpScan(V);
+    } else if (t.dataset.key) {
+      const box = t.closest("details");
+      it.keys = Array.from(box.querySelectorAll("input[data-key]")).filter((c) => c.checked).map((c) => c.dataset.key);
+      box.querySelector("summary").textContent = it.keys.length + " of " + it.d.models.length;
+    }
+  });
+  rows.addEventListener("input", (e) => {
+    const t = e.target, tr = t.closest("tr"), it = tr && V.items[Number(tr.dataset.i)];
+    if (!it || V.running || !t.classList.contains("rev")) return;
+    it.rev = t.value.trim(); it.revSrc = "typed";
+    if (it.rev) { it.need = false; t.classList.remove("need"); }
+  });
+  rows.addEventListener("click", (e) => {
+    const td = e.target.closest("td.nm");
+    if (!td || V.running) return;
+    const cb = td.parentElement.querySelector("input.sel");
+    cb.checked = !cb.checked;
+    cb.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+  rows.addEventListener("toggle", (e) => { if (e.target.open) { closeMenus(e.target); placeMenu(e.target); } }, true);
+  $(p + "Wrap").addEventListener("scroll", () => closeMenus(null));
+  document.querySelectorAll("#" + (isDrw(V) ? "batchView" : "stepView") + " [data-act]").forEach((b) => { b.onclick = () => runAction(V, b.dataset.act); });
+  $(p + "Stop").onclick = () => { V.stop = true; $(p + "Stop").disabled = true; $(p + "Stop").textContent = "Stopping…"; };
+  $(p + "Open").onclick = () => openFolder(V.folder);
+}
+document.addEventListener("click", (e) => { if (!e.target.closest("details.pickm")) closeMenus(null); });
+window.addEventListener("resize", () => closeMenus(null));
+// Opens the STP chooser under its button (or above it near the bottom of the window), right-aligned.
+function placeMenu(d) {
+  const m = d.querySelector(".menu"), r = d.querySelector("summary").getBoundingClientRect();
+  const w = m.offsetWidth, h = m.offsetHeight, vw = document.documentElement.clientWidth, vh = document.documentElement.clientHeight;
+  m.style.left = Math.max(8, Math.min(r.right - w, vw - w - 8)) + "px";
+  m.style.top = (r.bottom + 4 + h > vh - 8 && r.top - 4 - h > 8 ? r.top - 4 - h : r.bottom + 4) + "px";
+}
+
+// Reads the selected drawings one at a time (models, sheets, DRAWING_REV) - no windows are opened.
+async function pumpScan(V) {
+  if (!isDrw(V) || V.scanning) return;
+  V.scanning = true;
+  try {
+    for (;;) {
+      const it = V.items.find((x) => x.sel && x.scan === "queued");
+      if (!it) break;
+      it.scan = "run";
+      try {
+        const d = await withTimeout(CreoJS.prescanDrawing(it.name.toLowerCase()), 120000, "Reading " + it.name);
+        if (!d.ok) { it.scan = "err"; it.scanErr = d.error || "not found"; }
+        else {
+          it.scan = "ok"; it.d = d;
+          if (!it.revSrc) { it.rev = d.rev ? d.rev.value : ""; it.revSrc = d.rev ? d.rev.source : ""; }
+          it.keys = d.models.map((m) => m.key);
+        }
+      } catch (e) { it.scan = "err"; it.scanErr = e && e.message ? e.message : String(e); }
+      updateRow(V, it);
+      updateInfo(V);
+    }
+  } finally {
+    V.scanning = false;
+    updateInfo(V);
+  }
+}
+
+// ---------- adding names from a pasted list or a CSV / Excel file ----------
+const HEADER_RX = /^(drawings?|dwg|drw|names?|numbers?|files?|file ?names?|parts?|part ?(number|no\.?|#)|models?|drawing ?(number|no\.?|#))$/i;
+function parseNames(text) {
+  const out = [], seen = {};
+  String(text || "").split(/\r?\n/).forEach((line) => {
+    if (!line.trim()) return;
+    const cells = line.split(/\t|;|,/).map((c) => c.trim().replace(/^"|"$/g, "").trim());
+    const name = (cells[0] || "").split(/[\\/]/).pop();
+    if (!name || HEADER_RX.test(name)) return;
+    const k = name.toLowerCase();
+    if (seen[k]) return;
+    seen[k] = true;
+    out.push({ name: name, rev: cells[1] || "" });
+  });
+  return out;
+}
+function splitName(raw) {
+  const m = /^(.*?)\.(drw|prt|asm)(\.\d+)?$/i.exec(String(raw).trim());
+  return m ? { base: m[1].toUpperCase(), ext: m[2].toLowerCase() } : { base: String(raw).trim().toUpperCase(), ext: "" };
+}
+function addNames(V, list) {
+  let n = 0, skipped = 0;
+  list.forEach((x) => {
+    const sp = splitName(x.name);
+    if (!sp.base) return;
+    if (isDrw(V) ? (sp.ext && sp.ext !== "drw") : sp.ext === "drw") { skipped++; return; }
+    let it = isDrw(V) ? V.map.get(sp.base + "|drw")
+                      : (sp.ext ? V.map.get(sp.base + "|" + sp.ext) : (V.map.get(sp.base + "|prt") || V.map.get(sp.base + "|asm") || V.map.get(sp.base + "|")));
+    if (!it) it = newItem(V, sp.base, isDrw(V) ? "drw" : sp.ext, ["list"]);
+    else if (!it.src.includes("list")) it.src.push("list");
+    if (isDrw(V) && x.rev) { it.rev = String(x.rev).trim(); it.revSrc = "list"; }
+    setSel(V, it, true);
+    n++;
+  });
+  sortItems(V);
+  V.selOnly = true; V.tally = null;
+  $(V.p + "Paste").classList.add("hidden");
+  $(V.p + "PasteBtn").setAttribute("aria-expanded", "false");
+  render(V);
+  if (skipped) showMsg("info", plural(skipped, "name") + " skipped", "<p>" + (isDrw(V) ? "Part and assembly names belong on the STEP files tab." : "Drawings belong on the Batch tab.") + "</p>");
+  pumpScan(V);
+  return n;
+}
+async function importFile(V) {
+  if (V.running) return;
+  if (!ensureFolder()) return;               // the list is handed over through a small file in the working folder
+  let r;
+  try { r = await CreoJS.pickListFile(); } catch (e) { showMsg("err", "The file dialog didn't open", detail(e)); return; }
+  if (!r.ok) { if (!r.cancelled) showMsg("err", "The file dialog didn't open", detail(r.error) + "<p>Paste the names instead.</p>"); return; }
+  const tok = newToken("l"), out = batchFile(tok);
+  $(V.p + "Info").innerHTML = "<span class='mut'>Reading " + esc(r.path.split(/[\\/]/).pop()) + "…</span>";
+  try { await CreoJS.queueMacro(psCall("ReadList", { ListFile: r.path, Out: out, Token: tok, WorkDir: trimSlash(S.wd) })); }
+  catch (e) { updateInfo(V); showMsg("err", "The list wasn't read", detail(e)); return; }
+  const data = await pollData(out, tok, 30000);
+  updateInfo(V);
+  if (!data) { showMsg("err", "The list wasn't read", "<p>No answer within 30 s. Paste the names instead (copy the column from Excel). Log: %TEMP%\\ReleasePackage\\last_run.log</p>"); return; }
+  if (!data.ok) { showMsg("err", "The list couldn't be read", "<p>" + esc(data.error) + "</p>"); return; }
+  const items = asArray(data.items).map((x) => ({ name: String(x.drawing || ""), rev: String(x.rev || "") })).filter((x) => x.name);
+  if (!items.length) { showMsg("warn", "No names in " + data.file, ""); return; }
+  clearMsg();
+  addNames(V, items);
+}
+
+// ---------- running an action over the selected rows ----------
+function failItem(V, it, note, why) {
+  if (it.res) it.res.order.forEach((k) => { const c = it.res.c[k]; if (c.s === "wait" || c.s === "run") it.res.c[k] = { s: "err", t: why || note, n: 0 }; });
+  it.note = note; it.noteCls = "err"; it.noteTip = why || note;
+  updateRes(V, it);
+}
+function chip(V, it, k, s, t, n) {
+  if (!it.res || !it.res.c[k]) return;
+  it.res.c[k] = { s: s, t: t || "", n: n || 0 };
+  updateRes(V, it);
+}
+function outcome(it) {
+  if (it.note === "Skipped") return "skip";
+  const states = it.res ? it.res.order.map((k) => it.res.c[k].s) : [];
+  if (!states.length || states.every((s) => s === "off")) return "skip";
+  if (states.some((s) => s === "err" || s === "wait" || s === "run")) return "err";
+  if (states.some((s) => s === "warn")) return "warn";
+  return "ok";
+}
+function progress(V, done, total) {
+  $(V.p + "Prog").style.width = total ? Math.round(100 * done / total) + "%" : "0";
+  if (V.running) $(V.p + "Info").innerHTML = "<b>" + Math.min(done + 1, total) + "</b> of " + total;
+}
+function scrollToRow(V, it) {
+  const tr = $(rowId(V, it)), wrap = $(V.p + "Wrap");
+  if (!tr || !wrap) return;
+  const top = tr.offsetTop - wrap.scrollTop;
+  if (top < 30 || top > wrap.clientHeight - 40) wrap.scrollTop = tr.offsetTop - wrap.clientHeight / 2;
+}
+
+async function runAction(V, act) {
+  if (V.running || anyRunning() || state.busy) return;
+  closeMenus(null);
+  const list = isDrw(V) ? V.items.filter((x) => x.sel && x.scan === "ok") : V.items.filter((x) => x.sel);
+  if (!list.length) return;
+  if (!ensureFolder(() => runAction(V, act))) return;
+  if (act === "pkg") {
+    const miss = list.filter((x) => !String(x.rev || "").trim());
+    if (miss.length) {
+      miss.forEach((x) => (x.need = true));
+      V.selOnly = true;
+      render(V);
+      const el = $(V.p + "Rows").querySelector("input.rev.need");
+      if (el) el.focus();
+      $(V.p + "Info").innerHTML = "<span class='errt'>Enter the revision for " + plural(miss.length, "drawing") + "</span>";
+      return;
+    }
+  }
+  V.running = true; V.stop = false; V.tally = null; V.ran = true;
+  V.folder = act === "pdf" ? "PDF_" + today() : (act === "step" || act === "model") ? "STEP_" + today() : "";
+  list.forEach((it) => {
+    it.res = newRes(act === "pkg" ? ["STP", "PDF", "DXF", "ZIP"] : act === "pdf" ? ["PDF"] : ["STP"]);
+    if (act !== "pdf" && !it.keys.length) it.res.c.STP = { s: "off", t: "No STP files selected for this drawing", n: 0 };
+    it.note = ""; it.noteTip = ""; it.busy = false;
+  });
+  V.selOnly = true;
+  render(V);                                   // locks the inputs
+  setTabsLocked(true);
+  $(V.p + "Open").classList.add("hidden");
+  $(V.p + "Stop").disabled = false; $(V.p + "Stop").textContent = "Stop"; $(V.p + "Stop").classList.remove("hidden");
+  progress(V, 0, list.length);
+  try {
+    if (act === "model") await runModels(V, list);
+    else {
+      for (let n = 0; n < list.length; n++) {
+        const it = list[n];
+        if (V.stop) { it.note = "Skipped"; it.noteCls = "mut"; updateRes(V, it); continue; }
+        progress(V, n, list.length);
+        it.busy = true; updateRes(V, it); scrollToRow(V, it);
+        try {
+          if (act === "pkg") await runPkg(V, it);
+          else if (act === "pdf") await runPdf(V, it);
+          else await runStepOnly(V, it);
+        } catch (e) { failItem(V, it, "Failed", e && e.message ? e.message : String(e)); }
+        it.busy = false; updateRes(V, it);
+        progress(V, n + 1, list.length);
+        if (act !== "step" && n < list.length - 1 && !V.stop) await sleep(BATCH_COOLDOWN_MS);
+      }
+    }
+  } finally {
+    const t = { ok: 0, warn: 0, err: 0, skip: 0 };
+    list.forEach((it) => { it.busy = false; t[outcome(it)]++; });
+    V.running = false; V.tally = t;
+    $(V.p + "Stop").classList.add("hidden");
+    $(V.p + "Open").classList.remove("hidden");
+    $(V.p + "Prog").style.width = "0";
+    setTabsLocked(false);
+    render(V);
+    try { await CreoJS.queueMacro(psCall("Cleanup", { WorkDir: trimSlash(S.wd) })); } catch (e) {}
+  }
+}
+
+async function openFolder(folder) {
+  try { await CreoJS.queueMacro(psCall("Open", { WorkDir: trimSlash(S.wd), Folder: folder || "" })); }
+  catch (e) { showMsg("err", "The folder didn't open", detail(e)); }
+}
+
+// Shows the drawing in its own window and waits until Creo has made it the active one.
+async function openForExport(V, it) {
+  const o = await withTimeout(CreoJS.openDrawingForBatch(it.d.drawing.fileBase), 180000, "Opening the drawing");
+  if (!o.ok) { failItem(V, it, "Couldn't open", o.error); return null; }
+  if (!(await waitUntilActive(V, it, o.active))) return null;
+  return o;
+}
+// Creo switches to a newly opened window only after our call returns, so check from here,
+// asking Creo again every 2 s. Up to 8 s; then the item fails with a clear message.
+async function waitUntilActive(V, it, alreadyActive) {
+  if (alreadyActive) return true;
+  let last = null;
+  for (let k = 0; k < 16; k++) {
+    try {
+      last = await withTimeout(CreoJS.activeDrawingIs(it.d.drawing.fileBase, k % 4 === 0), 10000, "Checking the active window");
+      if (last.active) return true;
+    } catch (e) { last = { activeName: "?" }; }
+    await sleep(500);
+  }
+  failItem(V, it, "Window didn't switch", "Creo didn't switch to this drawing's window (active window: " + (last && last.activeName || "none") +
+                                          "). Close the other drawing windows and run this drawing again.");
+  return false;
+}
+// Waits for the result file; if the batch opened the window, its closing (the macro's last step) also ends the wait.
+async function waitForResult(o, resultPath, tok, timeoutMs) {
+  const opened = !!o && !o.wasOpen && o.windowsAfter > o.windowsBefore && o.windowsBefore >= 0;
+  let closedSeen = 0;
+  const stillWaiting = async () => {
+    if (!opened) return true;
+    try { const c = await withTimeout(CreoJS.countWindows(), 10000, "window count"); if (c.count >= 0 && c.count <= o.windowsBefore) closedSeen++; } catch (e) {}
+    return closedSeen < 3;
+  };
+  const res = await pollData(resultPath, tok, timeoutMs, stillWaiting);
+  return { res: res, closedEarly: closedSeen >= 3, opened: opened };
+}
+// Make sure the window the batch opened has closed before the next drawing opens.
+async function afterWindow(o, opened) {
+  if (!opened) return;
+  for (let i = 0; i < 20; i++) {
+    try { const c = await withTimeout(CreoJS.countWindows(), 10000, "window count"); if (c.count < 0 || c.count <= o.windowsBefore) break; } catch (e) { break; }
+    await sleep(500);
+  }
+}
+function noAnswer(V, it, w, what) {
+  if (w.closedEarly) {
+    it.res.order.forEach((k) => { if (it.res.c[k].s === "run") it.res.c[k] = { s: "warn", t: "Finished, but no result came back. Check " + what + ".", n: 0 }; });
+    it.note = "Not confirmed"; it.noteCls = "warn"; it.noteTip = "Check " + what + " in the working folder.";
+    updateRes(V, it);
+  } else failItem(V, it, "Timed out", "No result came back. Check the working folder and the log %TEMP%\\ReleasePackage\\last_run.log");
+}
+
+// --- Create packages: STEP (API) + PDF + DXF (macro) -> folder + ZIP, same steps as the Drawing tab ---
+async function runPkg(V, it) {
+  const wd = trimSlash(S.wd), tok = newToken("r"), resultPath = batchFile(tok), startMs = Date.now();
+  const pkg = packageNameFor(it.name, it.rev);
+  const o = await openForExport(V, it);
+  if (!o) return;
+
+  let stepFiles = [], stepFails = [];
+  if (it.keys.length) {
+    chip(V, it, "STP", "run", "Exporting " + plural(it.keys.length, "STEP file"));
+    const r = await withTimeout(CreoJS.exportSteps(it.keys, it.d.drawing.fileBase), 300000, "STEP export");
+    if (!r.ok) { failItem(V, it, "STEP failed", r.error); return; }
+    stepFiles = r.results.filter((x) => x.ok);
+    stepFails = r.results.filter((x) => !x.ok);
+  }
+  // Still the active window? (The PDF/DXF steps export whatever window is active.)
+  if (!(await waitUntilActive(V, it, false))) return;
+  ["PDF", "DXF", "ZIP"].forEach((k) => (it.res.c[k] = { s: "run", t: "", n: 0 }));
+  updateRes(V, it);
+  const macro =
+    psCall("Prepare", { WorkDir: wd, Drawing: it.d.drawing.fileBase, Batch: "1" }) +
+    PDF_MACRO + DXF_MACRO +
+    psCall("Finish", { WorkDir: wd, Drawing: it.d.drawing.fileBase, Package: pkg,
+                       Steps: stepFiles.map((x) => x.file).join(","), Failed: stepFails.map((x) => x.name).join(","),
+                       Sheets: String(it.d.sheets || 0), Start: String(startMs), Batch: "1",
+                       ResultFile: resultPath, Token: tok }) +
+    (o.wasOpen ? "" : CLOSE_WINDOW);
+  await CreoJS.queueMacro(macro);
+
+  const w = await waitForResult(o, resultPath, tok, BATCH_ITEM_TIMEOUT_MS);
+  if (!w.res) noAnswer(V, it, w, pkg + ".ZIP");
+  else if (!w.res.ok) failItem(V, it, "Failed", w.res.error);
+  else { applyPkgResult(it, w.res, stepFails); updateRes(V, it); }
+  await afterWindow(o, w.opened);
+}
+function applyPkgResult(it, res, stepFails) {
+  const files = asArray(res.files).map(String), probs = asArray(res.problems).map(String);
+  const of = (rx) => files.filter((f) => rx.test(f));
+  const pr = (rx) => probs.filter((p) => rx.test(p));
+  const set = (k, s, t, n) => { if (it.res.c[k]) it.res.c[k] = { s: s, t: t, n: n || 0 }; };
+  const pdf = of(/\.PDF$/i);
+  set("PDF", pdf.length ? "ok" : "err", pdf.concat(pr(/^PDF /)).join("\n") || "PDF not created");
+  const dxf = of(/\.DXF$/i), dxfP = pr(/^DXF /);
+  set("DXF", !dxf.length ? "err" : dxfP.length ? "warn" : "ok", dxf.concat(dxfP).join("\n") || "DXF not created");
+  if (it.res.c.STP && it.res.c.STP.s !== "off") {
+    const stp = of(/\.(STP|STEP)$/i), stpP = pr(/\.STP - /i);
+    set("STP", !stp.length ? "err" : stpP.length ? "warn" : "ok", stp.concat(stpP).join("\n") || "No STEP file made", stp.length);
+  }
+  const other = probs.filter((p) => !/^PDF |^DXF |\.STP - /i.test(p));
+  set("ZIP", other.length ? "warn" : "ok", [res.zip].concat(other).join("\n"));
+}
+
+// --- PDF only: <working dir>\PDF_<date>\<DRAWING>.PDF ---
+async function runPdf(V, it) {
+  const wd = trimSlash(S.wd), tok = newToken("p"), resultPath = batchFile(tok), startMs = Date.now();
+  const fb = it.d.drawing.fileBase;
+  const o = await openForExport(V, it);
+  if (!o) return;
+  chip(V, it, "PDF", "run");
+  const macro =
+    psCall("Prepare", { WorkDir: wd, Drawing: fb, Kinds: "pdf", Batch: "1" }) +
+    PDF_MACRO +
+    psCall("Collect", { WorkDir: wd, Folder: V.folder, Drawing: fb, Kinds: "pdf", Start: String(startMs), Batch: "1",
+                        ResultFile: resultPath, Token: tok }) +
+    (o.wasOpen ? "" : CLOSE_WINDOW);
+  await CreoJS.queueMacro(macro);
+  const w = await waitForResult(o, resultPath, tok, BATCH_ITEM_TIMEOUT_MS);
+  if (!w.res) noAnswer(V, it, w, V.folder);
+  else {
+    const pdf = asArray(w.res.files).map(String).filter((f) => /\.PDF$/i.test(f));
+    if (pdf.length) chip(V, it, "PDF", "ok", V.folder + "\\" + pdf[0]);
+    else failItem(V, it, "PDF failed", w.res.error || asArray(w.res.problems).join("\n") || "PDF not created");
+  }
+  await afterWindow(o, w.opened);
+}
+
+// --- STEP only: models on the drawing -> <working dir>\STEP_<date>\ (no window needed) ---
+async function runStepOnly(V, it) {
+  if (!it.keys.length) return;                // shown as "No STP files selected"
+  const startMs = Date.now();
+  chip(V, it, "STP", "run", "Exporting " + plural(it.keys.length, "STEP file"));
+  const r = await withTimeout(CreoJS.exportSteps(it.keys, it.d.drawing.fileBase), 300000, "STEP export");
+  if (!r.ok) { failItem(V, it, "STEP failed", r.error); return; }
+  const good = r.results.filter((x) => x.ok), bad = r.results.filter((x) => !x.ok);
+  if (!good.length) { failItem(V, it, "STEP failed", bad.map((x) => x.name + ": " + x.error).join("\n")); return; }
+  const c = await collectSteps(good.map((x) => x.file), V.folder, startMs);
+  const got = good.filter((x) => c.files.includes(x.file.toUpperCase()));
+  const lost = good.filter((x) => !c.files.includes(x.file.toUpperCase()));
+  const tip = got.map((x) => "✓ " + x.file.toUpperCase())
+    .concat(bad.map((x) => "✗ " + x.name + ": " + x.error))
+    .concat(lost.map((x) => "✗ " + x.file.toUpperCase() + (c.answered ? ": not found after the export" : ": not confirmed"))).join("\n");
+  if (!c.answered && !got.length) { chip(V, it, "STP", "warn", "Exported, but the move to " + V.folder + " wasn't confirmed. Look in the working folder.", good.length); it.note = "Not confirmed"; it.noteCls = "warn"; updateRes(V, it); return; }
+  chip(V, it, "STP", !got.length ? "err" : (bad.length || lost.length) ? "warn" : "ok", tip, got.length);
+}
+
+// Moves exported STEP files into <working dir>\<folder>\ with UPPER CASE names (in chunks).
+async function collectSteps(files, folder, startMs) {
+  const chunks = [];
+  let cur = [], len = 0;
+  files.forEach((f) => {
+    if (cur.length && len + f.length + 1 > STEP_CHUNK_CHARS) { chunks.push(cur); cur = []; len = 0; }
+    cur.push(f); len += f.length + 1;
+  });
+  if (cur.length) chunks.push(cur);
+  const out = { files: [], problems: [], answered: true };
+  for (const ch of chunks) {
+    const tok = newToken("c"), path = batchFile(tok);
+    await CreoJS.queueMacro(psCall("Collect", { WorkDir: trimSlash(S.wd), Folder: folder, Kinds: "step", Steps: ch.join(","),
+                                                Start: String(startMs), Batch: "1", ResultFile: path, Token: tok }));
+    const res = await pollData(path, tok, COLLECT_TIMEOUT_MS);
+    if (!res) { out.answered = false; continue; }
+    asArray(res.files).forEach((x) => out.files.push(String(x).toUpperCase()));
+    asArray(res.problems).forEach((x) => out.problems.push(String(x)));
+  }
+  return out;
+}
+
+// --- STEP files tab: parts / assemblies -> <working dir>\STEP_<date>\ ---
+async function runModels(V, list) {
+  const startMs = Date.now(), pending = [];
+  const flush = async () => {
+    if (!pending.length) return;
+    const batch = pending.splice(0);
+    const c = await collectSteps(batch.map((x) => x.file), V.folder, startMs);
+    batch.forEach((it) => {
+      const F = it.file.toUpperCase();
+      if (c.files.includes(F)) chip(V, it, "STP", "ok", V.folder + "\\" + F);
+      else if (!c.answered) { it.note = "Not confirmed"; it.noteCls = "warn"; chip(V, it, "STP", "warn", "Exported, but the move to " + V.folder + " wasn't confirmed. Look in the working folder."); }
+      else { it.note = "Not found"; it.noteCls = "err"; chip(V, it, "STP", "err", F + " wasn't found after the export"); }
+    });
+  };
+  for (let n = 0; n < list.length; n++) {
+    const it = list[n];
+    if (V.stop) { it.note = "Skipped"; it.noteCls = "mut"; updateRes(V, it); continue; }
+    progress(V, n, list.length);
+    it.busy = true; chip(V, it, "STP", "run", "Exporting"); scrollToRow(V, it);
+    try {
+      const r = await withTimeout(CreoJS.exportStepModel(it.name.toLowerCase(), it.type || ""), 300000, "STEP export");
+      if (r.ok) { it.file = r.file; if (!it.type && r.type) it.type = r.type; pending.push(it); }
+      else failItem(V, it, /^not found/i.test(r.error || "") ? "Not found" : "Export failed", r.error);
+    } catch (e) { failItem(V, it, "Export failed", e && e.message ? e.message : String(e)); }
+    it.busy = false;
+    updateRow(V, it);
+    progress(V, n + 1, list.length);
+    if (pending.length >= 25 || pending.reduce((a, x) => a + x.file.length + 1, 0) > STEP_CHUNK_CHARS) await flush();
+  }
+  await flush();
+}
+
+// =====================================================================================
+// Updates from the shared folder
+// =====================================================================================
+const UPD = { src: "", latest: null, resume: null, polling: false };
+function verCmp(a, b) {
+  const pa = String(a || "").split(/[.\-]/).map((n) => parseInt(n, 10) || 0), pb = String(b || "").split(/[.\-]/).map((n) => parseInt(n, 10) || 0);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d > 0 ? 1 : -1; }
+  return 0;
+}
+function laterKey() { return "rp_update_later"; }
+function laterToday(v) {
+  try { const r = JSON.parse(localStorage.getItem(laterKey()) || "null"); return !!(r && r.v === v && r.day === today()); } catch (e) { return false; }
+}
+// This PC's settings (written by the installer next to the page): { version, updateSource }.
+async function readSettings() {
+  const folder = toolFolder();
+  if (!folder) return null;
+  if (window.__rp) delete window.__rp.settings;
+  return loadData(folder + "\\release_package_settings.js", "settings");
+}
+// Newest version published in the shared folder, or null (none newer, not set up, or folder not reachable).
+async function checkForUpdate() {
+  const st = await readSettings();
+  UPD.src = st && st.updateSource ? trimSlash(String(st.updateSource)) : "";
+  if (!UPD.src) return null;
+  if (window.__rp) delete window.__rp.latest;
+  const d = await loadData(UPD.src + "\\release_package_version.js", "latest");
+  if (!d || !d.version || verCmp(d.version, VERSION) <= 0) return null;
+  UPD.latest = d;
+  return d;
+}
+function newerChanges(d) { return asArray(d.changes).filter((c) => verCmp(c.version, VERSION) > 0); }
+// resume: what to do after "Later" (the Drawing tab's automatic start waits for the answer).
+function showUpdate(resume) {
+  const d = UPD.latest;
+  if (!d) return;
+  UPD.resume = resume || null;
+  const ch = newerChanges(d);
+  const notes = [];
+  ch.forEach((c) => asArray(c.notes).forEach((n) => notes.push(String(n))));
+  const restart = ch.some((c) => c.restart);
+  const box = $("upd");
+  box.innerHTML = "<div><b>Release Package " + esc(d.version) + " is available</b> <span class='mut small'>You have " + esc(VERSION) + "</span>" +
+    (notes.length ? "<ul>" + notes.slice(0, 6).map((n) => "<li>" + esc(n) + "</li>").join("") + (notes.length > 6 ? "<li class='mut'>and " + (notes.length - 6) + " more</li>" : "") + "</ul>" : "") +
+    (restart ? "<p class='mut small'>Creo needs a restart after this update (the mapkeys change).</p>" : "") +
+    (resume ? "<p class='mut small'>Later creates your package now.</p>" : "") + "</div>" +
+    "<div class='btns'><button type='button' class='primary' id='updGo'>Update now</button><button type='button' id='updLater'>Later</button></div>";
+  box.classList.remove("hidden");
+  $("updGo").onclick = runUpdate;
+  $("updLater").onclick = () => {
+    try { localStorage.setItem(laterKey(), JSON.stringify({ v: d.version, day: today() })); } catch (e) {}
+    box.classList.add("hidden");
+    const r = UPD.resume; UPD.resume = null;
+    if (r) r();
+  };
+}
+async function runUpdate() {
+  if (anyRunning() || state.busy || UPD.polling) return;
+  const d = UPD.latest, box = $("upd");
+  $("updGo").disabled = true; $("updLater").disabled = true;
+  try {
+    const conn = await waitForCreo(15000);
+    if (!conn.ok) throw new Error(conn.error);
+    await CreoJS.queueMacro(psCall("Update", { Source: UPD.src, Version: d.version }));
+  } catch (e) {
+    $("updGo").disabled = false; $("updLater").disabled = false;
+    showMsg("err", "The update didn't start", detail(e));
+    return;
+  }
+  UPD.resume = null;
+  const restart = newerChanges(d).some((c) => c.restart);
+  box.innerHTML = "<div><span class='spin-s'></span><b>Updating to " + esc(d.version) + "</b><p class='mut'>Windows asks for permission to change the Creo folder: choose Yes.</p></div>";
+  UPD.polling = true;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 6 * 60 * 1000) {
+    await sleep(2500);
+    const st = await readSettings();
+    if (st && verCmp(st.version, d.version) >= 0) {
+      UPD.polling = false;
+      box.innerHTML = "<div><b>" + "Updated to " + esc(d.version) + "</b><p class='mut'>" + (restart ? "Restart Creo to load the new mapkeys." : "Reload the page to use it.") + "</p></div>" +
+        "<div class='btns'><button type='button' class='primary' id='updReload'>Reload page</button></div>";
+      $("updReload").onclick = () => location.replace(location.pathname + (S.view === "batch" ? "?batch=1" : S.view === "step" ? "?step=1" : ""));
+      return;
+    }
+  }
+  UPD.polling = false;
+  box.innerHTML = "<div><b>The update didn't finish</b><p class='mut'>If Windows showed a message, follow it. You can also run INSTALL.cmd from " + esc(UPD.src) + ".</p></div>" +
+    "<div class='btns'><button type='button' id='updClose'>Close</button></div>";
+  $("updClose").onclick = () => box.classList.add("hidden");
+}
+
+// =====================================================================================
+// Tabs, setup test, start-up
+// =====================================================================================
+function setTabsLocked(on) { document.querySelectorAll("#tabs button").forEach((b) => (b.disabled = on && !b.classList.contains("on"))); }
+
+async function ensureSession() {
+  const conn = await waitForCreo(20000);
+  if (!conn.ok) {
+    showMsg("err", "Can't reach Creo", "<p>Open this page from Creo (mapkeys rpk, rpb or rps).</p>" + detail(conn.error),
+      [{ label: "Retry", primary: true, onClick: () => { clearMsg(); showView(S.view); } }]);
+    return false;
+  }
+  try {
+    const info = await withTimeout(CreoJS.getSessionInfo(), 20000, "Reading the session");
+    setWhere(info.workingDirectory);
+  } catch (e) { showMsg("err", "Can't read the Creo session", detail(e)); return false; }
+  return true;
+}
+
+async function showView(name) {
+  if ((anyRunning() || state.busy) && name !== S.view) return;
+  S.view = name;
+  ["single", "batch", "step"].forEach((v) => $(v + "View").classList.toggle("hidden", v !== name));
+  document.querySelectorAll("#tabs button").forEach((b) => {
+    const on = b.dataset.view === name;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", String(on));
+  });
+  clearMsg();
+  if (name === "single") return loadContext();
+  const V = VIEWS[name];
+  if (!(await ensureSession())) return false;
+  if (!looksLikeFolder(S.wd)) folderPrompt();
+  if (!V.loaded) loadList(V, false);
+  $(V.p + "Filter").focus();
+  return true;
+}
+document.querySelectorAll("#tabs button").forEach((b) => { b.onclick = () => showView(b.dataset.view); });
+
+async function selfTest() {
+  try {
+    if (!(await ensureSession())) return;
+    await CreoJS.queueMacro(psCall("SelfTest", { WorkDir: trimSlash(S.wd) }));
+    showMsg("info", "Setup test sent", "<p>A Windows popup lists each check. Log: %TEMP%\\ReleasePackage\\last_run.log</p>");
+  } catch (e) {
+    showMsg("err", "The setup test didn't start", detail(e));
+  }
+}
+$("selfTestBtn").onclick = selfTest;
+
+VIEWS.batch = makeView("b", "drw", "batchView");
+VIEWS.step = makeView("s", "solid", "stepView");
+
+async function init() {
+  $("verText").textContent = "v" + VERSION;
+  const upd = checkForUpdate().catch(() => null);
+  const offer = (resume) => (d) => { if (d && !laterToday(d.version)) showUpdate(resume); else if (resume) resume(); };
+  if (START_VIEW !== "single") { showView(START_VIEW); upd.then(offer(null)); return; }
+  const ok = await showView("single");
+  if (!(ok && AUTORUN)) { upd.then(offer(null)); return; }
+  // Automatic start: give the update check a moment; a new version is offered first, Later then starts the package.
+  const d = await Promise.race([upd, sleep(1500).then(() => undefined)]);
+  if (d === undefined) { upd.then(offer(null)); start(); return; }
+  offer(() => start())(d);
+}
+if (document.readyState === "complete") init();
+else window.addEventListener("load", init);
+</script>
+</body>
+</html>

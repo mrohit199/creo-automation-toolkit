@@ -1,0 +1,17 @@
+out/
+__pycache__/
+*.log
+*.bak*
+node_modules/
+.DS_Store
+Thumbs.db
+# Creo files never belong here
+*.prt*
+*.asm*
+*.drw*
+*.frm*
+*.stp
+*.step
+*.pdf
+*.dxf
+config.pro

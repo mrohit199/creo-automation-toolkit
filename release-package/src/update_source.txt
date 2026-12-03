@@ -1,0 +1,5 @@
+# Release Package - shared update folder (used only when INSTALL.cmd is NOT started from that folder itself).
+# One folder per line; the first one that exists on the PC is used. %VARIABLES% are allowed.
+# Examples (edit to suit your team, or leave as is to turn update offers off):
+# \\fileserver\share\CreoTools\ReleasePackage
+# %OneDrive%\CreoTools\ReleasePackage
