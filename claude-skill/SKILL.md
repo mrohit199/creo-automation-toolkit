@@ -1,6 +1,6 @@
 ---
 name: "creo-js-automation"
-description: "Write, fix or extend Creo.js tools that automate PTC Creo Parametric (batch STEP/PDF/DXF export, workspace and drawing lists, window handling, RunMacro with @SYSTEM steps, the tool's HTML page). Use whenever the user asks to automate something in Creo, build or change a Creo tool, batch-export models or drawings, or debug a Creo.js error or a stuck export. Start from the Release Package tool's code (github.com/mrohit199/creo-release-package)."
+description: "Write, fix or extend Creo.js tools that automate PTC Creo Parametric (batch STEP/PDF/DXF export, workspace and drawing lists, reading and editing drawing tables, window handling, RunMacro with @SYSTEM steps, the tool's HTML page). Use whenever the user asks to automate something in Creo, build or change a Creo tool, batch-export models or drawings, or debug a Creo.js error or a stuck export. Start from the Release Package tool's code (github.com/mrohit199/creo-release-package)."
 ---
 
 # Creo.js automation
@@ -151,6 +151,22 @@ Creo.js has no file-system API (no rename, zip, delete or folder creation). Put 
 
 ## Passing results back to the page: JS data files (proven)
 The page can't read files, but it can load a script. Have the PowerShell step write `window.__rp = window.__rp || {}; window.__rp['<token>'] = <json>;` to a file (for example `<working dir>\~rp_batch_<token>.js`). The page adds `<script src="file:///…?t=<now>">` and polls until `window.__rp[token]` exists (`loadData` / `pollData` in Release Package; resolve on both `onload` and `onerror`, 5 s cap per try). The same trick reads any JSON-ish file on disk or on a synced/UNC folder (settings, version info). PowerShell 5.1 may serialise arrays as `{value:[…]}`, so normalise with an `asArray` helper. Delete the helper files at the end of a run.
+
+## Drawing tables: read, write, insert, delete (proven on Creo 10, 2026-12-02)
+Used for an Excel-style table editor page (pick a table, edit cells in a grid, write back).
+- **Find a table:** `drawing.ListTables()` returns them; `table.Id` identifies one. To let the user pick one in the drawing: `session.Select(pfcSelectionOptions.Create("dwg_table"), null)`. The result's `SelItem` is `ITEM_TABLE` with the same `Id`.
+- **Cells are 1-based:** `pfcTableCell.Create(row, col)`. `table.GetRowCount()` / `GetColumnCount()` give the size.
+- **Read:** `table.GetText(cell, pfcParamMode.DWGTABLE_NORMAL)` returns the displayed lines. `DWGTABLE_FULL` returns the stored text as `{0:...}{1:...}` segments (shows `&param` references).
+- **An empty cell throws** `XToolkitGeneralError in ProDwgtableCelltextGet`. Catch it and read the cell as `""`.
+- **Write:** `table.SetText(cell, ["line 1", "line 2"])` takes a plain JS array; `[""]` clears a cell. Call `table.Display()` afterwards to repaint. 80+ cells were written this way with no failures.
+- **Rows and columns:** `InsertRow(height, afterRow, repaint)` / `InsertColumn(width, afterCol, repaint)`, where after = 0 inserts at the start. `DeleteRow(i, repaint)` / `DeleteColumn(i, repaint)`.
+- **`GetRowSize(segment, i)` / `GetColumnSize(segment, i)` are 0-based** (unlike cells; the last 1-based index returns 0). Pass the result straight back as the size for a new row or column that should match.
+- **Merged cells can't be detected.** A cell hidden under a merge answers exactly like an empty cell (no text, `GetCellNote` null, `IsCommentCell` false). `MergeRegion` / `SubdivideRegion` exist but nothing reads merges back. **Text written into a covered cell shows on top of the merge**, so protect likely title rows: rows whose first cell has text and all other cells are empty.
+- **Special symbols** are stored as `\u0001<c>\u0002` (for example `\u0001^\u0002` is Ω). Show a readable glyph in the UI and convert it back on write, or round-trip unknown codes unchanged.
+- `table.GetInfo(0)` gives NumberOfRows, NumberOfColumns, CharHeight, CharWidth, Origin, Outline, Rotation. Other useful members: `GetSegmentCount`, `GetSegmentSheet(seg)` (tables split across sheets), `CheckIfIsFromFormat` (title-block tables belong to the format), `GetCellNote`, `MoveSegment`, `Erase`.
+- Not supported by this approach: repeat-region (BOM) tables, whose rows Creo generates.
+- Creo's browser has no ActiveX, so a real Excel window can't be embedded. For Excel editing, round-trip through an `.xlsx` file instead.
+- UI tips that worked: range select (drag, Shift, row/column headers), copy/paste in Excel's tab-separated format, F2 / double-click to edit, Alt+Enter for a new line in a cell, highlight unwritten cells, Ctrl+S writes, Ctrl+Z undoes. Avoid `confirm()` dialogs in Creo's browser; block the action with a message instead.
 
 ## Working directory
 ```js

@@ -10,6 +10,7 @@
 - Reading drawings, models and parameters; listing the Windchill workspace, working folder and session
 - STEP export through the API; why PDF and DXF exports need recorded macros (`RunMacro`) instead
 - Window handling around `RunMacro`, `@SYSTEM` steps for file work, and passing results back to the page
+- Reading and editing drawing tables: cells, rows, columns, merges and special symbols
 - Batch processing many drawings safely, file dialogs, page UI conventions
 - Testing tools outside Creo with a fake bridge, and a debugging method that found the hidden causes
 
