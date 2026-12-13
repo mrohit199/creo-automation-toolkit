@@ -8,9 +8,11 @@
 
 - How a Creo.js tool is structured (`creojs.js`, `text/creojs` block, page script) and why the bridge must be pinged before use
 - Reading drawings, models and parameters; listing the Windchill workspace, working folder and session
-- STEP export through the API; why PDF and DXF exports need recorded macros (`RunMacro`) instead
+- STEP export through the API, and why it needs a loaded export profile to leave out quilts and datums; why PDF and DXF exports need recorded macros (`RunMacro`) instead
 - Window handling around `RunMacro`, `@SYSTEM` steps for file work, and passing results back to the page
 - Reading and editing drawing tables: cells, rows, columns, merges and special symbols
+- Rev tables, symbols, notes and parameters; Windchill check-out and check-in from Creo.js
+- Following what the user does in Creo live (model type, picks and open tools from the trail file)
 - Batch processing many drawings safely, file dialogs, page UI conventions
 - Testing tools outside Creo with a fake bridge, and a debugging method that found the hidden causes
 

@@ -14,7 +14,7 @@ On a typical install (here Creo 10.0.8.0), tools live in
 `C:\Program Files\PTC\Creo 10.0.8.0\Common Files\apps\creojs\creojsweb\` next to `creojs.js`. Writing there needs admin rights. An installer that copies the page there and adds mapkeys to `config.pro` is in the Release Package repo (`install.ps1`).
 
 ## Reference code: start from Release Package
-The Release Package tool (v1.5.2, 2026-10-28) is the working, tested reference for everything below. Its full source is at github.com/mrohit199/creo-release-package under `src/` (`release-package.html`, `release_package.ps1`, `install.ps1`, `release_package_mapkey.pro`, `release_package_version.js`), with a user guide in `docs/` and test helpers in `tools/`. **For a new Creo tool, read and copy from those files instead of rebuilding**: the bridge start-up, `psCall`, `loadData`/`pollData`, the macro constants, the list component and the installer are all reusable as-is.
+The Release Package tool (v1.5.2, 2026-10-28; now v1.14.0) is the working, tested reference for everything below. Its full source is at github.com/mrohit199/creo-release-package under `src/` (`release-package.html`, `release_package.ps1`, `install.ps1`, `release_package_mapkey.pro`, `release_package_version.js`), with a user guide in `docs/` and test helpers in `tools/`. **For a new Creo tool, read and copy from those files instead of rebuilding**: the bridge start-up, `psCall`, `loadData`/`pollData`, the macro constants, the list component and the installer are all reusable as-is.
 
 ## File structure
 A Creo.js tool is a single HTML file with two script contexts:
@@ -78,6 +78,17 @@ var instr = pfcSTEP3DExportInstructions.Create(
 model.Export(name.toLowerCase() + ".stp", instr);   // writes into the working directory
 ```
 Re-exporting to an existing filename works fine via the direct API. For release packages an assembly is usually wanted as ONE STEP file (no separate sub-part files). Creo also writes a `<name>__out.log.N` file next to every export; clean those up afterwards.
+
+**STEP content = solids only, no quilts (Release Package v1.14.0, confirmed in Creo 2026-12-07).** Since Creo 5, `pfcGeometryFlags` / `pfcSTEP3DExportInstructions` are deprecated and **ignored**: the export follows the session's STEP export profile, and Creo's default profile includes quilts, datums and hidden items. Setting `AsSolids = true` alone did nothing. Fix: load a profile before the first STEP export.
+```js
+// Creo side. path = full Windows path of a .dep_step file
+getSession().ExportProfileLoad(path);   // then model.Export(...) as above
+```
+- The `.dep_step` is saved from Creo, never hand-written: File > Save As > Save a Copy > Type STEP > Options, set the ticks, then the Save profile icon. For solids only: Quilts, Datums, Annotations, Hidden entities, Parameters and Construction bodies off, Solids on. Release Package ships it as `release_package_step.dep_step` next to the page in creojsweb, and the installer copies it there.
+- Load it once per page (cache the result). If loading fails, warn once that the files may contain quilts, and still export.
+- The loaded profile stays active in the session, including for interactive File > Save As > STEP, until Creo restarts. Tell users.
+- A saved profile's `PTC_HEADER` holds the PC host name and user name. Blank them before sharing the file.
+- `model.ExportIntf3D(nameWithoutExtension, pfcExportType…)` is the newer call. Its ProfileFile argument is "reserved" (unused), so the profile still comes from `ExportProfileLoad`.
 
 ## DXF export — only the Publish route gets every sheet (in use since v1.4.4)
 Two routes write **only the current sheet**, without any error:
@@ -152,7 +163,7 @@ Creo.js has no file-system API (no rename, zip, delete or folder creation). Put 
 ## Passing results back to the page: JS data files (proven)
 The page can't read files, but it can load a script. Have the PowerShell step write `window.__rp = window.__rp || {}; window.__rp['<token>'] = <json>;` to a file (for example `<working dir>\~rp_batch_<token>.js`). The page adds `<script src="file:///…?t=<now>">` and polls until `window.__rp[token]` exists (`loadData` / `pollData` in Release Package; resolve on both `onload` and `onerror`, 5 s cap per try). The same trick reads any JSON-ish file on disk or on a synced/UNC folder (settings, version info). PowerShell 5.1 may serialise arrays as `{value:[…]}`, so normalise with an `asArray` helper. Delete the helper files at the end of a run.
 
-## Drawing tables: read, write, insert, delete (proven on Creo 10, 2026-12-02)
+## Drawing tables: read, write, insert, delete (proven on Creo 10, 2026-12-02; Table Editor tab in Release Package v1.10+)
 Used for an Excel-style table editor page (pick a table, edit cells in a grid, write back).
 - **Find a table:** `drawing.ListTables()` returns them; `table.Id` identifies one. To let the user pick one in the drawing: `session.Select(pfcSelectionOptions.Create("dwg_table"), null)`. The result's `SelItem` is `ITEM_TABLE` with the same `Id`.
 - **Cells are 1-based:** `pfcTableCell.Create(row, col)`. `table.GetRowCount()` / `GetColumnCount()` give the size.
@@ -165,8 +176,37 @@ Used for an Excel-style table editor page (pick a table, edit cells in a grid, w
 - **Special symbols** are stored as `\u0001<c>\u0002` (for example `\u0001^\u0002` is Ω). Show a readable glyph in the UI and convert it back on write, or round-trip unknown codes unchanged.
 - `table.GetInfo(0)` gives NumberOfRows, NumberOfColumns, CharHeight, CharWidth, Origin, Outline, Rotation. Other useful members: `GetSegmentCount`, `GetSegmentSheet(seg)` (tables split across sheets), `CheckIfIsFromFormat` (title-block tables belong to the format), `GetCellNote`, `MoveSegment`, `Erase`.
 - Not supported by this approach: repeat-region (BOM) tables, whose rows Creo generates.
+- After deleting rows, the old text can stay on screen: `table.Erase()` before changing the structure, `table.Display()` + `session.CurrentWindow.Repaint()` after.
+- On locked-down PCs, antivirus (AMSI) can block PowerShell that base64-decodes and gunzips a file: write helper files as plain text.
 - Creo's browser has no ActiveX, so a real Excel window can't be embedded. For Excel editing, round-trip through an `.xlsx` file instead.
 - UI tips that worked: range select (drag, Shift, row/column headers), copy/paste in Excel's tab-separated format, F2 / double-click to edit, Alt+Enter for a new line in a cell, highlight unwritten cells, Ctrl+S writes, Ctrl+Z undoes. Avoid `confirm()` dialogs in Creo's browser; block the action with a message instead.
+
+## Rev tables, draft stamps, notes and drawing parameters (proven on Creo 10, 2026-12-04)
+- A **rev table that comes with the drawing format** still takes `InsertRow` / `DeleteRow`. Check the column order: in a table whose origin is top-right (compare `GetInfo(0).Origin` with `.Outline`), columns are numbered **right to left**. Find columns by header text (REV, ZONE, DESCRIPTION, DATE, ...), never by index.
+- **`InsertRow(height)` is NOT in drawing units**: `InsertRow(1)` gave 5.808 units in one run and 6.485 in another. Insert, read the real height with `GetRowSize`, then delete and re-insert at `want / measured`. Keep the factor for the session.
+- **Text fit**: about `floor(column width / 2.8) - 2` characters per line (43 for a 127.374-wide column). Column width can't be changed through Creo.js, so wrap words and hard-break any word longer than a line.
+- **Parameters**: set with `p.Value = pfcCreateStringParamValue(v)` and read it back. Never write an empty value to a key parameter such as the revision: refuse it.
+- **Draft stamp symbol**: moving it off the sheet, `Delete()` and creating one all work. Create: `var ins = pfcDetailSymbolInstInstructions.Create(def); var lead = pfcDetailLeaders.Create(); lead.ItemAttachment = pfcFreeAttachment.Create(point); ins.InstAttachment = lead; drawing.CreateDetailItem(ins)`. Get `def` from an existing instance's definition or `drawing.RetrieveSymbolDefinition(name, ...)`.
+- **New free note**: copy an existing free note's `GetInstructions(true)`, change its text lines, `CreateDetailItem`, then justify and position it.
+- Take a backup (rows, row heights, params, symbol and note positions) before editing so a Restore can put everything back.
+
+## Windchill check-out / check-in from Creo.js (proven 2026-12-04)
+- `srv = session.GetActiveServer()`; `srv.Alias`, `srv.ActiveWorkspace`.
+- **Check out**: `srv.CheckoutObjects(model, null, true, null)`. The 3rd argument `true` checks out; `false` only downloads. `srv.UndoCheckout(model)` works.
+- **Check in**: `srv.CheckinObjects(model, opts)` (`pfcCheckinOptions.Create()`, `KeepCheckedout = false`) does NOT save: `model.Save()` first. Right after a Save it fails with "documents are in transient state. Try again later" (Creo's background save): retry every 5 s for about a minute, driven from the page (one Creo.js call per try).
+- **No check-in comment** exists in Creo.js. When a comment is wanted: save, `srv.UploadObjects(model)`, copy the comment to the clipboard, then `RunMacro("~ Command `ProCmdMdlTreeWfChkInDet`;")` to open Creo's Custom Check In; the user pastes and clicks Finish, then the tool verifies.
+- **Status** by workspace + file name, without opening the model: `IsObjectCheckedOut(ws, "name.drw")`, `IsObjectModified(ws, file)`, `IsServerObjectModified(ws, file)`.
+- Open a workspace drawing that isn't in session with `RetrieveModel` before reading it. Test check-ins only on drawings being released anyway.
+
+## Following what the user does in Creo, live (proven on Creo 10, 2026-12-07)
+- **Model type**: a page polling `session.CurrentModel.Type` every 0.4 s works. A page served by a local helper (`http://127.0.0.1:<port>/...`) can be opened by a mapkey that types the URL into the browser address field: `~ Input `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `<url>`;` then `~ Update` and `~ Activate` on the same widget.
+- **Selection: `CurrentSelectionBuffer.Contents` came back EMPTY** for surface, edge and model-tree picks. Read the trail file instead (`trail.txt.N` in the home folder, newest by mtime): every pick is `@SEL_REC ...` followed by one `!` line, e.g. `!Surf:F11(EXTRUDE_4)`, `!Edge:F78(ROUND_56)`, `!C:F32(DATUM PLANE)`, `!F72(SKETCH_3)` (feature), `!d1875:F4(...)` (dimension); in drawings `!Cell:Table`, `!View:Front`, `!ID434(NOTE)`. Model-tree picks are NOT `@SEL_REC`: `~ Select `main_dlg_cur` `PHTLeft.AssyTree` ...`.
+- **Open tool**: `!ODUI session starting: ... Feature title : Extrude` and `!ODUI session finished.`; they nest (Sketch inside Extrude), so keep a stack.
+- **Two Creo sessions** write two trail files that take turns being newest: keep read position and state per file.
+- **RunMacro can drive an open feature dashboard** (Flip and Depth on a live Extrude worked): Done `dashInst0.Done`, Cancel `dashInst0.Quit`; Extrude `maindashInst0.flip_pb`, depth `def_depth1_ip`; Round radius `cir_rad_list`. Only ever insert a value that is a plain number: a `;` would add commands to the macro.
+- **Command names that aren't obvious**: `ProCmdNmdTool` is **Measure**. Sketch `ProCmdDatumSketCurve`, Round `ProCmdRound`, Chamfer `ProCmdChamferEdge`, Mirror `ProCmdFtMirror`, Edit dims `ProCmdEditModify`, Sketch Done / Quit `ProCmdSketDone` / `ProCmdSketQuit`.
+- To find any widget or command name, mine the trail files (`~ Command` and `~ Activate|Input|Update` lines per tool session) before recording a mapkey.
+- When the Creo.js block and the page script are evaluated in one global scope (an off-Creo shim), duplicate top-level names clash (`var X` vs `const X`): give page globals their own names.
 
 ## Working directory
 ```js
