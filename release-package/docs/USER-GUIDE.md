@@ -1,4 +1,4 @@
-# Release Package v1.5.2 - setup and use
+# Release Package v1.14.0 - setup and use
 
 Release files for Creo drawings, made from inside Creo. The page has three tabs:
 
@@ -20,6 +20,14 @@ STEP_2026-10-27\                        STEP only and STEP files tab - one STP p
 - **PDF:** all sheets, monochrome, fonts stroked.
 - **DXF:** all sheets in one file (each sheet is a layout).
 - **STEP:** each assembly is one STEP file; its sub-parts are not exported separately.
+
+## What's new since v1.5.2
+
+- **One page for everything (v1.11):** mapkey `rpa` opens every tab on one page, on the tab used last. Each tab's shortcut is shown in the bar under the tabs and can be changed there; **Load now** applies it to the running Creo.
+- **Table Editor tab (v1.13, `rpt`):** pick a table in the active drawing and edit it like a spreadsheet.
+- **STEP solids only (v1.14):** STEP files no longer contain quilts, datums, annotations, hidden entities, parameters or construction bodies. The installer ships `release_package_step.dep_step`, and the page loads it as the session's STEP export profile before exporting. It stays the STEP profile for File > Save As > STEP until Creo restarts.
+
+The full change list is in `src/release_package_version.js` (also shown in the page's update dialog).
 
 ## Reading the results
 
@@ -43,7 +51,9 @@ A number on the STP icon is how many STEP files were made. After a batch, the bo
 | `install.ps1` | Used by `INSTALL.cmd`. |
 | `release-package.html` | The tool page that runs inside Creo. |
 | `release_package.ps1` | Renames, moves, zips and checks the files. |
-| `release_package_mapkey.pro` | The five mapkeys, between BEGIN/END marker lines. The installer adds them for you. |
+| `release_package_step.dep_step` | STEP export profile: solids only. |
+| `table-editor.html` | Forwards an older Table Editor mapkey to the Table Editor tab. |
+| `release_package_mapkey.pro` | The mapkeys, between BEGIN/END marker lines. The installer adds them for you. |
 | `release_package_batch_template.csv` | An example list for the Batch tab. |
 | `release_package_version.js` | The version number and what changed. The page reads it from the shared folder to offer updates. |
 | `update_source.txt` | Where to look for updates when INSTALL.cmd is run from somewhere other than the shared update folder. Ships with examples only. |

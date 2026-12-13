@@ -1,16 +1,27 @@
-! >>>>> RELEASE-PACKAGE-MAPKEYS BEGIN v1.5.2 >>>>> managed by the Release Package installer - do not edit between BEGIN and END
+! >>>>> RELEASE-PACKAGE-MAPKEYS BEGIN v1.14.0 >>>>> managed by the Release Package installer - do not edit between BEGIN and END
 ! INSTALL.cmd adds this block to your config.pro (or replaces an older one) and points the URLs
 ! at the Creo folder the tool is installed in. A later installer replaces only this block.
 ! To add it by hand instead: paste everything from the BEGIN line to the END line at the end of config.pro.
-! rpk  Release Package          Opens release-package.html for the ACTIVE drawing (?run=1 starts it).
+! rpa  Release Package (All)    One page with every tab (?all=1), on the tab used last. Put this one on the
+!                               Quick Access Toolbar. Each tab shows its shortcut and can change it (v1.11.0).
+! rpk  Release Package          Drawing tab for the ACTIVE drawing (?run=1 starts it).
 ! rpb  Release Package (Batch)  Batch tab (?batch=1): tick drawings in the workspace list (or add them from
 !                               a pasted list / CSV / Excel), then Create packages, PDF only or STEP only.
 ! rps  Release Package (STEP)   STEP files tab (?step=1): tick parts / assemblies, then Create STEP files.
-!                               Put rpk, rpb and rps on the Quick Access Toolbar.
+! rpt  Table Editor             Table Editor tab (?tbl=1): edit the tables of the active drawing like a spreadsheet.
 ! rpp  RP: PDF (all sheets)     The PDF export the page uses (File > Save As > PDF).
 ! rpx  RP: DXF (all sheets)     The DXF export the page uses: Publish > DXF, all sheets as layouts in one file,
 !                               saved in the working directory.
 ! The page carries its own copies of rpp/rpx; keep them identical to the steps in release-package.html.
+mapkey rpa @MAPKEY_NAMERelease Package (All): every tab on one page - Drawing, Batch, STEP, Table Editor;@MAPKEY_LABELRelease Package (All);\
+mapkey(continued) ~ Select `main_dlg_cur` `PHTLeft.ProExplorerTab` 1 `PHTLeft.Folders`;\
+mapkey(continued) ~ Activate `main_dlg_cur` `workspace_pb`;\
+mapkey(continued) ~ FocusIn `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
+mapkey(continued) ~ Input `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `file:///C:/Program%20Files/PTC/Creo%2010.0.8.0/Common%20Files/apps/creojs/creojsweb/release-package.html?all=1`;\
+mapkey(continued) ~ Update `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `file:///C:/Program%20Files/PTC/Creo%2010.0.8.0/Common%20Files/apps/creojs/creojsweb/release-package.html?all=1`;\
+mapkey(continued) ~ Close `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
+mapkey(continued) ~ Activate `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
+mapkey(continued) ~ FocusOut `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;
 mapkey rpk @MAPKEY_NAMERelease Package: PDF + DXF + STEP to ZIP for the active drawing;@MAPKEY_LABELRelease Package;\
 mapkey(continued) ~ Select `main_dlg_cur` `PHTLeft.ProExplorerTab` 1 `PHTLeft.Folders`;\
 mapkey(continued) ~ Activate `main_dlg_cur` `workspace_pb`;\
@@ -35,6 +46,15 @@ mapkey(continued) ~ Activate `main_dlg_cur` `workspace_pb`;\
 mapkey(continued) ~ FocusIn `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
 mapkey(continued) ~ Input `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `file:///C:/Program%20Files/PTC/Creo%2010.0.8.0/Common%20Files/apps/creojs/creojsweb/release-package.html?step=1`;\
 mapkey(continued) ~ Update `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `file:///C:/Program%20Files/PTC/Creo%2010.0.8.0/Common%20Files/apps/creojs/creojsweb/release-package.html?step=1`;\
+mapkey(continued) ~ Close `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
+mapkey(continued) ~ Activate `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
+mapkey(continued) ~ FocusOut `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;
+mapkey rpt @MAPKEY_NAMETable Editor: edit the tables of the active drawing like a spreadsheet;@MAPKEY_LABELTable Editor;\
+mapkey(continued) ~ Select `main_dlg_cur` `PHTLeft.ProExplorerTab` 1 `PHTLeft.Folders`;\
+mapkey(continued) ~ Activate `main_dlg_cur` `workspace_pb`;\
+mapkey(continued) ~ FocusIn `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
+mapkey(continued) ~ Input `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `file:///C:/Program%20Files/PTC/Creo%2010.0.8.0/Common%20Files/apps/creojs/creojsweb/release-package.html?tbl=1`;\
+mapkey(continued) ~ Update `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT` `file:///C:/Program%20Files/PTC/Creo%2010.0.8.0/Common%20Files/apps/creojs/creojsweb/release-package.html?tbl=1`;\
 mapkey(continued) ~ Close `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
 mapkey(continued) ~ Activate `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;\
 mapkey(continued) ~ FocusOut `main_dlg_cur` `opt_EMBED_BROWSER_TB_SAB_LAYOUT`;

@@ -1,6 +1,7 @@
 # Release Package - installer.
 #
-#   1. Copies release-package.html and release_package.ps1 into every Creo installation's Creo.js
+#   1. Copies release-package.html, release_package.ps1 and the solids-only
+#      STEP profile release_package_step.dep_step (v1.14.0) into every Creo installation's Creo.js
 #      web folder (...\PTC\Creo *\Common Files\apps\creojs\creojsweb, next to creojs.js).
 #      Program Files needs administrator rights, so Windows asks once (UAC) - only for this copy.
 #   2. Adds the Release Package mapkeys to the config.pro you choose, between two marker lines:
@@ -25,15 +26,21 @@ param(
     [switch]$CopyOnly,          # internal: the elevated copy step
     [string]$ResultFile = "",   # internal: where the elevated step reports back
     [switch]$Update,            # started by the page's "Update now": reuse the remembered config.pro, short summary
-    [string]$Source = ""        # update folder to remember (given by -Update; otherwise found as described above)
+    [string]$Source = "",       # update folder to remember (given by -Update; otherwise found as described above)
+    [switch]$KeysOnly,          # started by the page's shortcut Save (v1.11.0): rename mapkeys in config.pro, nothing else
+    [string]$Keys = "",         # KeysOnly: tab=name pairs, e.g. "tbl=te,all=rpa"
+    [string]$ToolDir = "",      # KeysOnly: the Creo.js folder this script sits in (the page passes it)
+    [string]$Token = ""         # KeysOnly: key of the answer in -ResultFile
 )
 
 $ErrorActionPreference = "Stop"
-$here   = Split-Path -Parent $PSCommandPath
+if ($ToolDir -and [System.IO.Path]::DirectorySeparatorChar -eq '\') { $ToolDir = $ToolDir -replace '/', '\' }
+if ($ResultFile -and [System.IO.Path]::DirectorySeparatorChar -eq '\') { $ResultFile = $ResultFile -replace '/', '\' }
+if ($PSCommandPath) { $here = Split-Path -Parent $PSCommandPath } else { $here = $ToolDir }   # -KeysOnly runs as a script block
 $SETTINGS_JS = "release_package_settings.js"            # written by this installer: update folder + version
-$files  = @("release-package.html", "release_package.ps1", $SETTINGS_JS)
-$PACKAGE_FILES = @("INSTALL.cmd", "install.ps1", "release-package.html", "release_package.ps1", "release_package_mapkey.pro",
-                   "release_package_version.js", "release_package_batch_template.csv", "SETUP.md", "update_source.txt")
+$files  = @("release-package.html", "table-editor.html", "release_package.ps1", "release_package_step.dep_step", "install.ps1", "release_package_mapkey.pro", $SETTINGS_JS)
+$PACKAGE_FILES = @("INSTALL.cmd", "install.ps1", "release-package.html", "table-editor.html", "release_package.ps1",
+                   "release_package_mapkey.pro", "release_package_version.js", "release_package_batch_template.csv", "SETUP.md", "update_source.txt", "release_package_step.dep_step")
 $UserDir      = Join-Path $env:LOCALAPPDATA "ReleasePackage"
 $UserSettings = Join-Path $UserDir "install.json"
 $proSrc = Join-Path $here "release_package_mapkey.pro"
@@ -41,10 +48,18 @@ $Title  = "Release Package - install"
 
 $BEGIN_RX = '^\s*!.*RELEASE-PACKAGE-MAPKEYS\s+BEGIN'
 $END_RX   = '^\s*!.*RELEASE-PACKAGE-MAPKEYS\s+END'
-$OUR_KEYS = @("rpk", "rpb", "rps", "rpp", "rpx")
+$OUR_KEYS = @("rpa", "rpk", "rpb", "rps", "rpt", "rpp", "rpx")
 # A hand-pasted mapkey is ours if it carries one of these (anything else with the same key is the user's own).
-$OURS_RX  = '(?i)release-package\.html|@MAPKEY_NAMERelease Package|@MAPKEY_LABEL(Release Package|RP: PDF|RP: DXF)'
+$OURS_RX  = '(?i)release-package\.html|table-editor\.html|@MAPKEY_NAMERelease Package|@MAPKEY_NAMETable Editor|@MAPKEY_LABEL(Release Package|RP: PDF|RP: DXF|Table Editor)'
 $Latin1   = [System.Text.Encoding]::GetEncoding(28591)   # 1 byte = 1 char: any file round-trips unchanged
+
+# Shortcuts (v1.11.0): page tab -> default mapkey. A user's own names (set on the page) are kept in keys.json and replace
+# the default names in the block this installer writes, so updates keep them. rpp / rpx (exports) keep their names.
+$KEY_DEFAULTS = [ordered]@{ all = "rpa"; single = "rpk"; batch = "rpb"; step = "rps"; tbl = "rpt" }
+$KEY_FIXED    = @("rpp", "rpx")
+$KeysFile     = Join-Path $UserDir "keys.json"
+$KeysJs       = Join-Path $UserDir "release_package_keys.js"    # read by the page
+$KeysLive     = Join-Path $UserDir "release_package_keys.pro"   # the block alone; the page's "Load now" loads it into Creo
 
 # Comment lines shipped above the mapkeys in v1.0 - v1.4.1 (before markers). Removed only when they sit
 # directly above a removed hand-pasted Release Package mapkey.
@@ -168,7 +183,10 @@ function Get-PageUrl([string]$Folder) {
 }
 
 # The BEGIN..END lines of release_package_mapkey.pro, with the URLs pointed at $Url.
-function Get-NewBlock([string]$Url) {
+function Get-NewBlock([string]$Url, $KeySet = $null) {
+    if (-not $KeySet) { $KeySet = Read-Keys }
+    $ren = @{}
+    foreach ($t in $KEY_DEFAULTS.Keys) { if ($KeySet[$t] -cne $KEY_DEFAULTS[$t]) { $ren[$KEY_DEFAULTS[$t]] = [string]$KeySet[$t] } }
     $lines = [System.IO.File]::ReadAllLines($proSrc)
     $b = -1; $e = -1
     for ($i = 0; $i -lt $lines.Count; $i++) {
@@ -176,9 +194,76 @@ function Get-NewBlock([string]$Url) {
         elseif ($lines[$i] -match $END_RX) { $e = $i; break }
     }
     if ($b -lt 0 -or $e -lt 0) { throw "release_package_mapkey.pro is missing its BEGIN or END line - the package is damaged." }
-    $safe = $Url.Replace('$', '$$')
+    $safe = $Url.Substring(0, $Url.LastIndexOf('/') + 1).Replace('$', '$$') + '$1.html'   # same folder, the page each mapkey opens
     $out = @()
-    for ($i = $b; $i -le $e; $i++) { $out += [regex]::Replace($lines[$i], 'file:///[^`]*?/release-package\.html', $safe) }
+    for ($i = $b; $i -le $e; $i++) {
+        $l = [regex]::Replace($lines[$i], 'file:///[^`]*?/(release-package|table-editor)\.html', $safe)
+        $m = [regex]::Match($l, '^mapkey (\S+) ')
+        if ($m.Success -and $ren.ContainsKey($m.Groups[1].Value)) { $l = "mapkey " + $ren[$m.Groups[1].Value] + $l.Substring($m.Groups[1].Index + $m.Groups[1].Length) }
+        $out += $l
+        if ($i -eq $b -and $ren.Count) {
+            $out += "! Your own shortcuts (changed on the Release Package page): " + ((@($ren.Keys) | Sort-Object | ForEach-Object { "$_ -> " + $ren[$_] }) -join ", ")
+        }
+    }
+    return ,$out
+}
+
+# This user's shortcuts: the defaults, with the names saved on the page (keys.json) where they are valid.
+function Read-Keys {
+    $k = [ordered]@{}
+    foreach ($t in $KEY_DEFAULTS.Keys) { $k[$t] = $KEY_DEFAULTS[$t] }
+    try {
+        if (Test-Path -LiteralPath $KeysFile) {
+            $j = [System.IO.File]::ReadAllText($KeysFile) | ConvertFrom-Json
+            foreach ($t in $KEY_DEFAULTS.Keys) { $v = [string]$j.$t; if ($v -cmatch '^[A-Za-z0-9]{1,8}$') { $k[$t] = $v } }
+        }
+    } catch { }
+    if (Test-KeySet $k) { foreach ($t in $KEY_DEFAULTS.Keys) { $k[$t] = $KEY_DEFAULTS[$t] } }   # a broken file = defaults
+    return $k
+}
+
+# "" = the names can all be used together; else why not. Creo can't tell apart two mapkeys where one starts with the other.
+function Test-KeySet($k) {
+    foreach ($t in $KEY_DEFAULTS.Keys) { if ([string]$k[$t] -cnotmatch '^[A-Za-z0-9]{1,8}$') { return "'" + $k[$t] + "' can't be a shortcut: use 1 to 8 letters or digits." } }
+    $names = @(@($KEY_DEFAULTS.Keys | ForEach-Object { [string]$k[$_] }) + $KEY_FIXED)
+    for ($i = 0; $i -lt $names.Count; $i++) {
+        for ($j = $i + 1; $j -lt $names.Count; $j++) {
+            $a = $names[$i]; $c = $names[$j]
+            if ($a -ceq $c) { return "$a is used for two things." }
+            if ($a.StartsWith($c, [System.StringComparison]::Ordinal) -or $c.StartsWith($a, [System.StringComparison]::Ordinal)) { return "$a and $c start the same way, so Creo couldn't tell them apart." }
+        }
+    }
+    return ""
+}
+
+function Save-Keys($k) {
+    if (-not (Test-Path -LiteralPath $UserDir)) { New-Item -ItemType Directory -Path $UserDir -Force | Out-Null }
+    $o = [ordered]@{}; foreach ($t in $KEY_DEFAULTS.Keys) { $o[$t] = [string]$k[$t] }
+    [System.IO.File]::WriteAllText($KeysFile, (ConvertTo-Json -InputObject $o), (New-Object System.Text.UTF8Encoding($false)))
+}
+
+# What the page shows (release_package_keys.js) and what its "Load now" loads into Creo (release_package_keys.pro).
+function Write-KeysFiles($k, [string]$Cfg, [string[]]$Block) {
+    try {
+        if (-not (Test-Path -LiteralPath $UserDir)) { New-Item -ItemType Directory -Path $UserDir -Force | Out-Null }
+        $o = [ordered]@{ keys = [ordered]@{}; configPro = $Cfg; liveFile = $KeysLive }
+        foreach ($t in $KEY_DEFAULTS.Keys) { $o.keys[$t] = [string]$k[$t] }
+        $js = "window.__rp = window.__rp || {}; window.__rp['keys'] = " + (ConvertTo-Json -InputObject $o -Compress -Depth 4) + ";"
+        [System.IO.File]::WriteAllText($KeysJs, $js, (New-Object System.Text.UTF8Encoding($false)))
+        [System.IO.File]::WriteAllBytes($KeysLive, $Latin1.GetBytes(($Block -join "`r`n") + "`r`n"))
+    } catch { }
+}
+
+# Names of the mapkeys in config.pro OUTSIDE the Release Package block (the user's own).
+function Get-OwnMapkeys([string]$Path) {
+    $out = @(); $inside = $false
+    foreach ($l in [System.IO.File]::ReadAllLines($Path, $Latin1)) {
+        if ($l -match $BEGIN_RX) { $inside = $true; continue }
+        if ($l -match $END_RX) { $inside = $false; continue }
+        if ($inside) { continue }
+        $m = [regex]::Match($l, '^\s*mapkey\s+(\S+)')
+        if ($m.Success) { $out += $m.Groups[1].Value }
+    }
     return ,$out
 }
 
@@ -492,7 +577,8 @@ function New-Stage([string]$From, [string]$Src, [string]$Version) {
         $p = Join-Path $From $f
         if (Test-Path -LiteralPath $p) { Copy-Item -LiteralPath $p -Destination (Join-Path $stage $f) -Force }
     }
-    $o = [ordered]@{ version = $Version; updateSource = $Src }
+    # dataDir: this user's folder where release_package.ps1 leaves answers for the page
+    $o = [ordered]@{ version = $Version; updateSource = $Src; dataDir = $UserDir }
     $js = "// Written by the Release Package installer: this PC's version and where it looks for updates.`r`n" +
           "window.RP_SETTINGS = " + (ConvertTo-Json -InputObject $o -Compress) + ";`r`n" +
           "window.__rp = window.__rp || {}; window.__rp['settings'] = window.RP_SETTINGS;`r`n"
@@ -513,8 +599,43 @@ if ($CopyOnly) {
     exit $code
 }
 
+# The page's shortcut Save: new names into config.pro (only the Release Package block changes). No files are copied,
+# nothing needs administrator rights, no questions. The answer goes to -ResultFile for the page.
+if ($KeysOnly) {
+    $res = $null
+    try {
+        if (-not $here -or -not (Test-Path -LiteralPath (Join-Path $here "release_package_mapkey.pro"))) { throw "release_package_mapkey.pro is not next to the page. Run INSTALL.cmd again." }
+        $proSrc = Join-Path $here "release_package_mapkey.pro"
+        $k = Read-Keys
+        foreach ($pair in ($Keys -split ",")) {
+            $kv = $pair -split "=", 2
+            if ($kv.Count -eq 2 -and $KEY_DEFAULTS.Contains($kv[0].Trim())) { $k[$kv[0].Trim()] = $kv[1].Trim() }
+        }
+        $why = Test-KeySet $k
+        if ($why) { throw $why }
+        $prev = Read-UserSettings
+        $cfg = ""; if ($prev -and $prev.configPro) { $cfg = [string]$prev.configPro }
+        if (-not $cfg -or -not (Test-Path -LiteralPath $cfg)) { throw "This PC's config.pro isn't known yet. Run INSTALL.cmd once, then try again." }
+        $own = Get-OwnMapkeys $cfg
+        $clash = @($KEY_DEFAULTS.Keys | ForEach-Object { [string]$k[$_] } | Where-Object { ($own -ccontains $_) -and -not ($OUR_KEYS -ccontains $_) })
+        if ($clash.Count) { throw "Your config.pro already has a mapkey of your own named " + ($clash -join ", ") + ". Choose another shortcut." }
+        $block = Get-NewBlock (Get-PageUrl $here) $k
+        $r = Update-ConfigPro $cfg $block (Get-PackageVersion)
+        if ($r.Action -like "skipped*") { throw "config.pro was left unchanged ($($r.Action))." }
+        Save-Keys $k
+        Write-KeysFiles $k $cfg $block
+        $keysOut = [ordered]@{}; foreach ($t in $KEY_DEFAULTS.Keys) { $keysOut[$t] = [string]$k[$t] }
+        $res = [ordered]@{ ok = $true; keys = $keysOut; configPro = $cfg; liveFile = $KeysLive; action = $r.Action }
+    } catch { $res = [ordered]@{ ok = $false; error = $_.Exception.Message } }
+    if ($ResultFile) {
+        $js = "window.__rp = window.__rp || {}; window.__rp['" + $Token + "'] = " + (ConvertTo-Json -InputObject $res -Compress -Depth 4) + ";"
+        try { [System.IO.File]::WriteAllText($ResultFile, $js, (New-Object System.Text.UTF8Encoding($false))) } catch { }
+    }
+    exit 0
+}
+
 try {
-    foreach ($f in @("release-package.html", "release_package.ps1", "release_package_mapkey.pro")) {
+    foreach ($f in @("release-package.html", "table-editor.html", "release_package.ps1", "release_package_step.dep_step", "release_package_mapkey.pro")) {
         if (-not (Test-Path -LiteralPath (Join-Path $here $f))) { throw "$f is missing next to the installer.`n`nUnzip the whole package first, then run INSTALL.cmd from the unzipped folder." }
     }
     $proSrc  = Join-Path $here "release_package_mapkey.pro"
@@ -537,7 +658,10 @@ try {
     if (-not $cfg) {
         $summary += "", "Mapkeys - skipped. Run INSTALL.cmd again to add them, or paste release_package_mapkey.pro (BEGIN line to END line) at the end of config.pro."
     } else {
-        $r = Update-ConfigPro $cfg (Get-NewBlock (Get-PageUrl $targets[0].Folder)) $version
+        $keySet = Read-Keys
+        $block = Get-NewBlock (Get-PageUrl $targets[0].Folder) $keySet
+        $r = Update-ConfigPro $cfg $block $version
+        if (-not ($r.Action -like "skipped*")) { Write-KeysFiles $keySet $cfg $block }
         Save-UserSettings $cfg $src $version
         $summary += "", "Mapkeys - $($r.Action) in:", "  $cfg"
         if ($r.Removed) { $summary += "  ($($r.Removed) older hand-pasted Release Package mapkeys were replaced by the new block)" }
@@ -557,7 +681,7 @@ try {
         else { $short += "Close and reopen the Release Package page to use it." }
         [void](Ask ($short -join "`n") $I_INFO)
     } else {
-        $summary += "", "Next:", "  1. Restart Creo - it reads config.pro at start-up.", "  2. Add 'Release Package', 'Release Package (Batch)' and 'Release Package (STEP)' to the Quick Access Toolbar (see SETUP.md)."
+        $summary += "", "Next:", "  1. Restart Creo - it reads config.pro at start-up.", "  2. Add 'Release Package (All)' to the Quick Access Toolbar (see SETUP.md). Each tab shows its own shortcut, which you can change there."
         if (Get-Process -Name "xtop" -ErrorAction SilentlyContinue) { $summary += "", "Creo is running now - close and reopen it to load the new mapkeys." }
         [void](Ask ($summary -join "`n") $I_INFO)
     }

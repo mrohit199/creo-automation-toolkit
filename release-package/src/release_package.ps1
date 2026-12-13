@@ -151,6 +151,8 @@ function Remove-ExportLogs([datetime]$SinceUtc) {
 function Write-JsData([string]$Path, $Data) {
     $json = ConvertTo-Json -InputObject $Data -Depth 6 -Compress
     $js = "window.__rp = window.__rp || {}; window.__rp['" + $Token + "'] = " + $json + ";"
+    $dir = Split-Path $Path -Parent
+    if ($dir -and -not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
     [System.IO.File]::WriteAllText($Path, $js, (New-Object System.Text.UTF8Encoding($false)))
 }
 
@@ -291,8 +293,10 @@ function Invoke-ReadList {
 function Invoke-Cleanup {
     Write-Log "Cleanup"
     if ($WorkDir -and (Test-Path -LiteralPath $WorkDir)) {
-        Get-ChildItem -LiteralPath $WorkDir -Filter "~rp_batch_*.js" -File -ErrorAction SilentlyContinue |
-            ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Force } catch { } }
+        foreach ($pat in @("~rp_batch_*.js")) {
+            Get-ChildItem -LiteralPath $WorkDir -Filter $pat -File -ErrorAction SilentlyContinue |
+                ForEach-Object { try { Remove-Item -LiteralPath $_.FullName -Force } catch { } }
+        }
     }
 }
 
@@ -483,7 +487,7 @@ function Invoke-Update {
     $src = $Source.TrimEnd('\')
     if (-not $src) { throw "No update folder is set on this PC. Run INSTALL.cmd from the shared Release Package folder." }
     if (-not (Test-Path -LiteralPath $src -PathType Container)) { throw "The update folder can't be reached:`n$src`n`nIs the network folder reachable (VPN)? Try again later." }
-    $need = @("install.ps1", "release-package.html", "release_package.ps1", "release_package_mapkey.pro", "release_package_version.js")
+    $need = @("install.ps1", "release-package.html", "table-editor.html", "release_package.ps1", "release_package_mapkey.pro", "release_package_version.js", "release_package_step.dep_step")
     foreach ($f in $need) {
         if (-not (Test-Path -LiteralPath (Join-Path $src $f))) { throw "The update folder is missing $f.`n`nIt may be in the middle of an update - try again in a few minutes." }
     }
@@ -500,7 +504,8 @@ function Invoke-Update {
     $v2 = Get-FileVersion (Join-Path $stage "release_package_mapkey.pro") 'BEGIN\s+v(\S+)'
     $v3 = Get-FileVersion (Join-Path $stage "release-package.html") 'const VERSION = "([^"]+)"'
     Write-Log "Staged $stage : version.js=$v1 mapkeys=$v2 page=$v3"
-    if (-not $v1 -or $v1 -ne $v2 -or $v2 -ne $v3) {
+    $v4 = Get-FileVersion (Join-Path $stage "table-editor.html") 'const VERSION = "([^"]+)"'
+    if (-not $v1 -or $v1 -ne $v2 -or $v2 -ne $v3 -or $v3 -ne $v4) {
         throw "The files in the update folder are not all the same version (page $v3, mapkeys $v2, notes $v1).`n`nIt may be in the middle of an update - try again in a few minutes."
     }
     $inst = Join-Path $stage "install.ps1"

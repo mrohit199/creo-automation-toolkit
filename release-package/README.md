@@ -16,7 +16,10 @@ Releasing a drawing by hand means: Save As PDF with the right settings, export a
 |---|---|---|
 | **Drawing** | `rpk` | Package for the active drawing: `<DRAWING>_REV_<rev>_<date>\` + `.ZIP` (PDF, DXF, STEP) |
 | **Batch** | `rpb` | For every ticked drawing: **Create packages**, **PDF only** or **STEP only** |
-| **STEP files** | `rps` | STEP files of ticked parts and assemblies |
+| **STEP files** | `rps` | STEP files of ticked parts and assemblies (solids only, no quilts or datums) |
+| **Table Editor** | `rpt` | Edit the tables of the active drawing like a spreadsheet |
+
+**`rpa` Release Package (All)** opens one page with every tab. Each tab shows its shortcut, and the user can rename it from the page (the installer rewrites the managed `config.pro` block and Creo reloads it without a restart).
 
 - Lists drawings from the **Windchill workspace**, the working folder and the session; filter with `*` wildcards; paste a list from Excel or import CSV / XLSX.
 - **PDF:** all sheets, monochrome, fonts stroked. **DXF:** every sheet as a paper-space layout in one file. **STEP:** one file per assembly.
@@ -46,6 +49,8 @@ Lessons that shaped the design (details in [creo-js-automation-skill](https://gi
 - The API DXF export and plain Save As DXF write **only the current sheet**. The Publish route exports every sheet.
 - Creo.js has no file-system access, so file work runs as `@SYSTEM` steps inside the same macro, and results come back as small `.js` data files the page loads.
 - The Creo.js bridge is not ready at page load: the page polls a `ping()` before any real call.
+- Since Creo 5, STEP export follows the session's **export profile**; the geometry flags in `STEP3DExportInstructions` are ignored. To get solids only (no quilts, datums, annotations), the page loads `release_package_step.dep_step` with `session.ExportProfileLoad()` before exporting. The profile stays active for interactive Save As STEP until Creo restarts.
+- Changing a drawing table's structure from Creo.js: erase the table first, change it, display it again, then repaint the window.
 
 ## Install
 
@@ -53,7 +58,7 @@ Requirements: Creo Parametric 9.0 or later with Creo.js, Windows, PowerShell 5.1
 
 1. Download this repository (**Code → Download ZIP**) and unzip it.
 2. Double-click `src/INSTALL.cmd`. Windows asks once for administrator rights (to copy into the Creo folder), then the installer asks which `config.pro` to add the mapkeys to.
-3. Restart Creo and add **Release Package**, **Release Package (Batch)** and **Release Package (STEP)** to the Quick Access Toolbar (Customize → Mapkeys).
+3. Restart Creo and add **Release Package (All)** to the Quick Access Toolbar (Customize → Mapkeys). The single-tab mapkeys (`rpk`, `rpb`, `rps`, ...) still work on their own.
 
 Full guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md).
 
@@ -65,12 +70,12 @@ Full guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md).
 
 ## Testing without Creo
 
-`tools/fake-creojs.js` stands in for the Creo.js bridge, so the page runs in a normal browser (the screenshots above were made this way with Playwright). The PowerShell helper runs under PowerShell 7 on Linux with the popups stubbed.
+`tools/fake-creojs.js` stands in for the Creo.js bridge, so the page runs in a normal browser (the screenshots above were made this way with Playwright, on an earlier version's look). The PowerShell helper runs under PowerShell 7 on Linux with the popups stubbed.
 
 ## Project layout
 
 ```
-src/     the tool: page, PowerShell helper, installer, mapkeys, version file
+src/     the tool: page, PowerShell helper, installer, mapkeys, STEP export profile, version file
 tools/   fake Creo.js bridge for off-Creo testing, version-file generator
 docs/    user guide and screenshots
 ```

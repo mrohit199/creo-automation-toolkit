@@ -5,7 +5,28 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Release Package</title>
 <!--
-  Release Package v1.5.2 - drawing release files for Creo Parametric (Creo.js).
+  Release Package v1.14.0 - drawing release files for Creo Parametric (Creo.js).
+
+  v1.14.0: STEP files are solids only. Since Creo 5 the STEP export follows the session's export profile and ignores
+           pfcGeometryFlags, so quilts, datums and hidden items came along. Before the first STEP export the page now
+           loads release_package_step.dep_step (installed next to this page) with session.ExportProfileLoad - the same
+           settings as a hand-recorded Save As STEP mapkey: Quilts, Datums, Annotations, Hidden entities, Parameters, Construction
+           bodies off. If it can't load, a warning shows and the export runs with Creo's current profile.
+  v1.13.0: Table Editor text format bar (font, height, width, slant, thickness, underline, alignment) and row/column sizes
+           (drag a header edge or type a size). Format goes through GetCellNote -> Modify; Creo.js has no size setter, so a
+           resized row/column is rebuilt (insert at the new size, copy text + format, delete the old one).
+  v1.12.0: seasonal themes. Each time the page opens it also adds <update folder>\release_package_theme.css as a
+    stylesheet after its own (no file = the normal look). A theme is CSS only - it can override the colour variables,
+    style #themeBanner (a greeting under the header) and draw on .deco1 / .deco2 (two fixed layers behind the page,
+    for snow, lights and so on). Change it by replacing that one file in the shared folder; no release needed.
+
+  v1.11.0: one page for everything. Mapkey rpa (?all=1) opens it on the last tab used; every tab also has its own
+    mapkey (rpk ?run=1, rpb ?batch=1, rps ?step=1, rpt ?tbl=1). The bar under the tabs shows the
+    tab's shortcut and lets the user change it: install.ps1 -KeysOnly renames the mapkeys in the managed config.pro
+    block (kept in %LOCALAPPDATA%\ReleasePackage\keys.json, so updates keep them), writes release_package_keys.js for
+    this page and release_package_keys.pro, which "Load now" loads into the running Creo (session.LoadConfigFile).
+    Table Editor tab (was table-editor.html, now a redirect here): te* functions in the creojs block, TE in the page.
+    New look: YouTube Music colours (dark, red accent, white pill buttons, chip tabs) with soft fade/rise motion.
 
   Drawing tab (mapkey rpk, ?run=1 starts it): from the ACTIVE drawing window
     STEP of the models you pick + PDF + DXF (all sheets) -> release_package.ps1 renames them to
@@ -26,188 +47,298 @@
 -->
 <script src="creojs.js"></script>
 <style>
+  /* v1.11.0 look: YouTube Music colours (near-black, white text, red accent, white pill buttons, chip tabs)
+     with Claude-style motion (soft fade + rise, eased hovers). Every older selector is kept. */
   :root {
-    --paper:#edf0f3; --panel:#ffffff; --ink:#1c2430; --muted:#677285; --line:#d5dae1; --line2:#e8ebef;
-    --accent:#1f5fad; --accent-ink:#ffffff; --accent-soft:#e6eef9; --accent-line:#b8cbe8;
-    --ok:#2e7d4f; --warn:#b26a00; --err:#c0392b; --ok-soft:#e5f2ea; --warn-soft:#fcf1df; --err-soft:#fbeceb;
-    --t-pdf:#b8483b; --t-dxf:#1f7a8c; --t-stp:#6b4fa3; --t-zip:#556070;
+    --paper:#030303; --panel:#161616; --panel2:#1f1f1f; --raise:#272727; --ink:#f1f1f1; --muted:#aaaaaa; --dim:#717171;
+    --line:#2c2c2c; --line2:#222222; --hover:rgba(255,255,255,.08); --hover2:rgba(255,255,255,.14);
+    --accent:#ff0033; --accent-ink:#0f0f0f; --accent-soft:rgba(255,0,51,.14); --accent-line:rgba(255,0,51,.45);
+    --ok:#2ba640; --warn:#f2a900; --err:#ff4e45; --ok-soft:rgba(43,166,64,.14); --warn-soft:rgba(242,169,0,.13); --err-soft:rgba(255,78,69,.13);
+    --t-pdf:#ff5a4f; --t-dxf:#2bb3c0; --t-stp:#a78bfa; --t-zip:#9aa0a6;
     --ui:"Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
-    --tech:"Bahnschrift", "Segoe UI", system-ui, sans-serif;
+    --tech:"Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+    --mono:"Cascadia Mono", Consolas, monospace;
+    --ease:cubic-bezier(.2,.8,.2,1); --fast:.16s; --med:.28s;
+    color-scheme:dark;
   }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font:13.5px/1.45 var(--ui); }
-  .wrap { max-width:900px; margin:0 auto; padding:14px 16px 18px; }
-  button, input, textarea { font:inherit; color:inherit; }
-  :focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+  html { background:var(--paper); }
+  body { margin:0; background:var(--paper); color:var(--ink); font:13.5px/1.5 var(--ui); -webkit-font-smoothing:antialiased; }
+  .wrap { max-width:960px; margin:0 auto; padding:16px 18px 22px; }
+  button, input, textarea, select { font:inherit; color:inherit; }
+  :focus-visible { outline:2px solid var(--ink); outline-offset:2px; }
+  ::selection { background:var(--accent-soft); }
   .hidden { display:none !important; }
   .mut { color:var(--muted); }
   .small { font-size:12px; }
+  ::-webkit-scrollbar { width:10px; height:10px; }
+  ::-webkit-scrollbar-thumb { background:#3a3a3a; border-radius:10px; border:2px solid var(--paper); }
+  ::-webkit-scrollbar-track { background:transparent; }
 
-  /* header + tabs */
-  header { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; margin-bottom:10px; }
-  h1 { margin:0; font:600 18px/1.2 var(--tech); letter-spacing:.2px; }
-  .tabs { display:inline-flex; background:#e1e5ea; border-radius:9px; padding:3px; gap:2px; }
-  .tabs button { border:0; background:none; padding:5px 14px; border-radius:7px; cursor:pointer; color:#465062; }
-  .tabs button.on { background:var(--panel); color:var(--ink); font-weight:600; box-shadow:0 1px 2px rgba(28,36,48,.12); }
-  .tabs button:disabled { cursor:default; opacity:.55; }
-  .where { margin:0 0 10px; color:var(--muted); font-size:12.5px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
-  .where span { color:#3a4454; word-break:break-all; }
+  /* motion */
+  @keyframes rise { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:none; } }
+  @keyframes fade { from { opacity:0; } to { opacity:1; } }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes pulse { 0%, 100% { opacity:.45; } 50% { opacity:1; } }
+  section:not(.hidden) { animation:rise var(--med) var(--ease) both; }
+  /* seasonal theme hooks (v1.12.0): release_package_theme.css in the shared folder styles these */
+  .deco { position:fixed; inset:0; pointer-events:none; z-index:0; }
+  .wrap { position:relative; z-index:1; }
+  #themeBanner { display:none; }
+  .msg, .upd, .keypop, .keyhelp { animation:rise var(--med) var(--ease) both; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01s !important; transition-duration:.01s !important; } }
+
+  /* header + chip tabs */
+  header { display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap; margin-bottom:12px; }
+  h1 { margin:0; font:600 19px/1.2 var(--tech); letter-spacing:.1px; display:flex; align-items:center; gap:10px; }
+  h1::before { content:""; width:22px; height:22px; border-radius:50%; background:radial-gradient(circle at 50% 50%, #fff 0 3px, var(--accent) 3.5px 7px, #fff 7.5px 8.5px, var(--accent) 9px); flex:none; }
+  .tabs { display:flex; flex-wrap:wrap; gap:8px; }
+  .tabs button { border:0; background:var(--hover); color:var(--ink); padding:6px 14px; border-radius:8px; cursor:pointer; font-weight:500;
+                 transition:background var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--ease); }
+  .tabs button:hover:not(:disabled) { background:var(--hover2); }
+  .tabs button:active:not(:disabled) { transform:scale(.97); }
+  .tabs button.on, .tabs button.on:hover:not(:disabled) { background:#f1f1f1; color:#0f0f0f; font-weight:600; }
+  .tabs button:disabled { cursor:default; opacity:.4; }
+  .where { margin:0 0 12px; color:var(--muted); font-size:12.5px; display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; }
+  .where span { color:var(--ink); word-break:break-all; }
+
+  /* shortcut bar (per tab) */
+  .keybar { display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:-2px 0 12px; font-size:12.5px; color:var(--muted); }
+  .key { display:inline-flex; align-items:center; gap:6px; padding:3px 4px 3px 10px; border-radius:999px; background:var(--panel2); border:1px solid var(--line);
+         transition:border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+  .key:hover { border-color:#444; }
+  .key b { font:600 12px var(--mono); color:var(--ink); letter-spacing:.3px; }
+  .key input { width:76px; padding:2px 8px; border-radius:999px; border:1px solid var(--accent-line); background:#0c0c0c; color:var(--ink); font:600 12px var(--mono); outline:none; }
+  .key input.bad { border-color:var(--err); }
+  .key button { padding:2px 10px; border-radius:999px; font-size:12px; border:0; }
+  .key button.icon { padding:3px 6px; background:transparent; }
+  .key button.icon svg { width:13px; height:13px; }
+  .keyhelp { margin:0 0 12px; padding:12px 14px; border-radius:14px; background:var(--panel2); border:1px solid var(--line); font-size:12.5px; }
+  .keyhelp b.t { display:block; font-size:13.5px; margin-bottom:4px; }
+  .keyhelp ol { margin:6px 0 8px; padding-left:20px; color:var(--muted); }
+  .keyhelp li { margin:2px 0; } .keyhelp li b { color:var(--ink); font-weight:600; }
+  .keyhelp code { font:12px var(--mono); background:#0c0c0c; border:1px solid var(--line); padding:1px 6px; border-radius:6px; color:var(--ink); word-break:break-all; }
+  .keyhelp .btns { margin-top:6px; }
 
   /* buttons */
-  button { border-radius:7px; padding:7px 14px; border:1px solid var(--line); background:var(--panel); cursor:pointer; }
-  button:hover:not(:disabled) { border-color:#b9c1cc; }
-  button.primary { background:var(--accent); border-color:var(--accent); color:var(--accent-ink); font-weight:600; }
-  button.primary:hover:not(:disabled) { background:#1a539a; }
-  button:disabled { opacity:.45; cursor:default; }
-  button.link { border:0; background:none; padding:0; color:var(--accent); font-size:inherit; }
-  button.link:hover { text-decoration:underline; }
+  button { border-radius:999px; padding:7px 16px; border:1px solid var(--line); background:var(--raise); color:var(--ink); cursor:pointer;
+           transition:background var(--fast) var(--ease), border-color var(--fast) var(--ease), transform var(--fast) var(--ease), opacity var(--fast); }
+  button:hover:not(:disabled) { background:#333; border-color:#3d3d3d; }
+  button:active:not(:disabled) { transform:scale(.97); }
+  button.primary { background:#f1f1f1; border-color:#f1f1f1; color:#0f0f0f; font-weight:600; }
+  button.primary:hover:not(:disabled) { background:#d9d9d9; border-color:#d9d9d9; }
+  button:disabled { opacity:.35; cursor:default; }
+  button.link { border:0; background:none; padding:0; color:var(--ink); font-size:inherit; text-decoration:underline; text-decoration-color:#555; text-underline-offset:3px; border-radius:0; }
+  button.link:hover:not(:disabled) { background:none; text-decoration-color:var(--ink); }
   .btns { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
 
   /* messages */
-  .msg { border-radius:9px; padding:10px 14px; margin-bottom:10px; border:1px solid; background:var(--panel); }
-  .msg.ok { border-color:#bfdcc9; background:var(--ok-soft); } .msg.warn { border-color:#ecd0a2; background:var(--warn-soft); }
-  .msg.err { border-color:#eac0bb; background:var(--err-soft); } .msg.info { border-color:var(--accent-line); background:var(--accent-soft); }
+  .msg { border-radius:14px; padding:12px 16px; margin-bottom:12px; border:1px solid var(--line); background:var(--panel2); border-left:3px solid var(--muted); }
+  .msg.ok { border-left-color:var(--ok); } .msg.warn { border-left-color:var(--warn); }
+  .msg.err { border-left-color:var(--err); } .msg.info { border-left-color:var(--ink); }
   .msg b.t { display:block; }
-  .msg p { margin:4px 0 0; }
-  .msg .detail { font-size:12px; color:var(--muted); word-break:break-all; }
-  .msg .btns { margin-top:8px; }
+  .msg p { margin:4px 0 0; color:var(--muted); }
+  .msg .detail { font-size:12px; color:var(--dim); word-break:break-all; }
+  .msg .btns { margin-top:10px; }
 
-  .panel { background:var(--panel); border:1px solid var(--line); border-radius:11px; }
+  .panel { background:var(--panel); border:1px solid var(--line); border-radius:16px; overflow:hidden; }
 
   /* update offer */
-  .upd { display:flex; gap:14px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:10px; padding:11px 14px;
-         background:var(--panel); border:1px solid var(--accent-line); border-left:4px solid var(--accent); border-radius:9px; }
-  .upd b { font-family:var(--tech); font-weight:600; font-size:14.5px; }
-  .upd ul { margin:5px 0 0; padding-left:18px; }
-  .upd li { margin:1px 0; }
-  .upd p { margin:5px 0 0; }
+  .upd { display:flex; gap:14px; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; margin-bottom:12px; padding:14px 16px;
+         background:linear-gradient(120deg, rgba(255,0,51,.18), rgba(255,0,51,.04) 60%), var(--panel2); border:1px solid var(--accent-line); border-radius:16px; }
+  .upd b { font-family:var(--tech); font-weight:600; font-size:15px; }
+  .upd ul { margin:6px 0 0; padding-left:18px; color:var(--muted); }
+  .upd li { margin:2px 0; }
+  .upd p { margin:6px 0 0; }
   .upd .btns { margin-top:0; flex:none; }
   .upd .spin-s { margin-right:8px; }
 
   /* file icons: a page with a folded corner + a status badge */
   .files { display:inline-flex; align-items:center; gap:14px; vertical-align:middle; padding-top:4px; }
-  .fi { --t:var(--t-zip); position:relative; display:inline-block; flex:none; width:22px; height:28px; }
+  .fi { --t:var(--t-zip); position:relative; display:inline-block; flex:none; width:22px; height:28px; transition:transform var(--med) var(--ease); }
   .fi.pdf { --t:var(--t-pdf); } .fi.dxf { --t:var(--t-dxf); } .fi.stp { --t:var(--t-stp); } .fi.zip { --t:var(--t-zip); }
   .fi svg.pg { position:absolute; inset:0; width:100%; height:100%; overflow:visible; }
-  .fi .p { fill:#fff; stroke:#c3cad4; stroke-width:1.4; }
-  .fi .f { fill:none; stroke:#c3cad4; stroke-width:1.4; stroke-linejoin:round; }
-  .fi b, .fi em { position:absolute; left:0; right:0; text-align:center; font:700 8px/1 var(--tech); letter-spacing:.3px; color:#98a1ae; font-style:normal; }
+  .fi .p { fill:#232323; stroke:#4a4a4a; stroke-width:1.4; transition:fill var(--med) var(--ease), stroke var(--med) var(--ease); }
+  .fi .f { fill:none; stroke:#4a4a4a; stroke-width:1.4; stroke-linejoin:round; }
+  .fi b, .fi em { position:absolute; left:0; right:0; text-align:center; font:700 8px/1 var(--tech); letter-spacing:.3px; color:#8a8a8a; font-style:normal; }
   .fi b { bottom:4px; } .fi em { top:5px; left:2px; right:auto; font-weight:600; }
-  .fi.run .p, .fi.run .f { stroke:var(--t); } .fi.run b, .fi.run em { color:var(--t); }
+  .fi.run .p, .fi.run .f { stroke:var(--t); } .fi.run b, .fi.run em { color:var(--t); } .fi.run { animation:pulse 1.4s ease-in-out infinite; }
   .fi.ok .p, .fi.warn .p { fill:var(--t); stroke:var(--t); }
-  .fi.ok .f, .fi.warn .f { stroke:rgba(255,255,255,.6); }
-  .fi.ok b, .fi.warn b, .fi.ok em, .fi.warn em { color:#fff; }
-  .fi.err .p, .fi.err .f { stroke:#e2aea8; } .fi.err b, .fi.err em { color:var(--err); }
-  .fi.off { opacity:.5; } .fi.off .p { stroke-dasharray:2.2 2; }
-  .fi i { position:absolute; right:-7px; top:-5px; width:14px; height:14px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--ring, #fff); }
+  .fi.ok .f, .fi.warn .f { stroke:rgba(0,0,0,.35); }
+  .fi.ok b, .fi.warn b, .fi.ok em, .fi.warn em { color:#0f0f0f; }
+  .fi.ok, .fi.warn { transform:translateY(-1px); }
+  .fi.err .p, .fi.err .f { stroke:var(--err); } .fi.err b, .fi.err em { color:var(--err); }
+  .fi.off { opacity:.45; } .fi.off .p { stroke-dasharray:2.2 2; }
+  .fi i { position:absolute; right:-7px; top:-5px; width:14px; height:14px; border-radius:50%; display:flex; align-items:center; justify-content:center; box-shadow:0 0 0 2px var(--ring, var(--panel)); animation:fade var(--med) var(--ease); }
   .fi i svg { width:10px; height:10px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
   .fi.ok i { background:var(--ok); } .fi.warn i { background:var(--warn); } .fi.err i { background:var(--err); }
-  .fi.run i { background:#fff; } .fi.run i svg { stroke:var(--accent); stroke-width:1.7; }
-  .files.lg { gap:24px; }
+  .fi.run i { background:#f1f1f1; } .fi.run i svg { stroke:#0f0f0f; stroke-width:1.7; }
+  .files.lg { gap:26px; }
   .files.lg .fi { width:34px; height:43px; }
   .files.lg .fi b { font-size:11px; bottom:6px; } .files.lg .fi em { font-size:11px; top:8px; left:4px; }
   .files.lg .fi i { width:19px; height:19px; right:-9px; top:-7px; } .files.lg .fi i svg { width:13px; height:13px; }
   .spin { animation:spin .9s linear infinite; transform-origin:50% 50%; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  @media (prefers-reduced-motion: reduce) { .spin, .spin-s { animation-duration:2.4s; } }
 
   /* single drawing */
-  .solo { padding:18px 20px 16px; max-width:640px; }
-  .dwg { margin:0; font:600 22px/1.2 var(--tech); letter-spacing:.2px; overflow-wrap:anywhere; }
+  .solo { padding:20px 22px 18px; }
+  .dwg { margin:0; font:600 22px/1.25 var(--tech); letter-spacing:.1px; overflow-wrap:anywhere; }
   .dwg span { font-weight:400; color:var(--muted); }
-  .facts { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin-top:6px; color:var(--muted); min-height:22px; }
-  .tag { display:inline-block; padding:1px 9px; border-radius:6px; background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .facts { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:8px; color:var(--muted); min-height:22px; }
+  .tag { display:inline-block; padding:2px 10px; border-radius:999px; background:#f1f1f1; color:#0f0f0f; font-weight:600; font-size:12.5px; }
   .tag.need { background:var(--warn-soft); color:var(--warn); }
   .warnt { color:var(--warn); }
-  .solo .files { display:flex; margin:22px 0 12px; min-height:43px; }
-  .out { font-weight:600; word-break:break-all; min-height:20px; }
-  .solo-foot { display:flex; align-items:center; gap:14px; flex-wrap:wrap; margin-top:14px; }
+  .solo .files { display:flex; margin:24px 0 14px; min-height:43px; }
+  .out { font-weight:600; word-break:break-all; min-height:20px; font-family:var(--mono); font-size:12.5px; color:var(--muted); }
+  .solo-foot { display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin-top:16px; }
   .solo-foot .mut { font-size:12.5px; }
 
   /* list views (Batch / STEP files) */
-  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 12px; border-bottom:1px solid var(--line); }
+  .bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 14px; border-bottom:1px solid var(--line); }
   .search { flex:1 1 220px; position:relative; display:block; }
-  .search svg { position:absolute; left:9px; top:50%; width:14px; height:14px; transform:translateY(-50%); fill:none; stroke:#8a93a1; stroke-width:1.8; stroke-linecap:round; }
-  .search input { width:100%; padding:6px 10px 6px 30px; border:1px solid var(--line); border-radius:7px; background:#fbfcfd; }
-  .tog { padding:6px 12px; }
-  .tog[aria-pressed="true"], .tog[aria-expanded="true"] { background:var(--accent-soft); border-color:var(--accent-line); color:var(--accent); font-weight:600; }
-  .seg { display:inline-flex; border:1px solid var(--line); border-radius:7px; overflow:hidden; }
-  .seg button { border:0; border-radius:0; padding:6px 11px; }
-  .seg button + button { border-left:1px solid var(--line); }
-  .seg button.on { background:var(--accent-soft); color:var(--accent); font-weight:600; }
-  button.icon { padding:6px 8px; line-height:0; }
-  button.icon svg { width:15px; height:15px; fill:none; stroke:#5d6778; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
-  .paste { padding:10px 12px 12px; border-bottom:1px solid var(--line); background:#f8f9fb; }
-  .paste textarea { width:100%; min-height:84px; padding:8px 10px; border:1px solid var(--line); border-radius:7px; font:12.5px/1.4 Consolas, "Cascadia Mono", monospace; resize:vertical; }
-  .paste .btns { margin-top:8px; }
+  .search svg { position:absolute; left:12px; top:50%; width:14px; height:14px; transform:translateY(-50%); fill:none; stroke:var(--muted); stroke-width:1.8; stroke-linecap:round; }
+  .search input { width:100%; padding:7px 12px 7px 34px; border:1px solid var(--line); border-radius:999px; background:var(--panel2); color:var(--ink); outline:none;
+                  transition:border-color var(--fast) var(--ease), background var(--fast) var(--ease); }
+  .search input:focus { border-color:#555; background:#0c0c0c; }
+  .tog { padding:6px 14px; }
+  .tog[aria-pressed="true"], .tog[aria-expanded="true"] { background:#f1f1f1; border-color:#f1f1f1; color:#0f0f0f; font-weight:600; }
+  .seg { display:inline-flex; gap:4px; }
+  .seg button { padding:6px 12px; }
+  .seg button.on { background:#f1f1f1; border-color:#f1f1f1; color:#0f0f0f; font-weight:600; }
+  .tog[aria-pressed="true"]:hover:not(:disabled), .tog[aria-expanded="true"]:hover:not(:disabled), .seg button.on:hover:not(:disabled) { background:#d9d9d9; border-color:#d9d9d9; color:#0f0f0f; }
+  button.icon { padding:6px 9px; line-height:0; }
+  button.icon svg { width:15px; height:15px; fill:none; stroke:var(--ink); stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+  .paste { padding:12px 14px 14px; border-bottom:1px solid var(--line); background:var(--panel2); animation:fade var(--med) var(--ease); }
+  .paste textarea { width:100%; min-height:84px; padding:9px 12px; border:1px solid var(--line); border-radius:12px; background:#0c0c0c; color:var(--ink); font:12.5px/1.45 var(--mono); resize:vertical; outline:none; }
+  .paste textarea:focus { border-color:#555; }
+  .paste .btns { margin-top:10px; }
   .tablewrap { max-height:58vh; overflow:auto; }
   table.lt { width:100%; border-collapse:collapse; }
-  .lt th { position:sticky; top:0; z-index:2; background:#f6f7f9; text-align:left; font-weight:600; font-size:12px; color:var(--muted); padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
-  .lt td { padding:6px 10px; border-bottom:1px solid var(--line2); vertical-align:middle; --ring:#fff; }
-  .lt th.c, .lt td.c { width:34px; padding-right:2px; }
+  .lt th { position:sticky; top:0; z-index:2; background:var(--panel); text-align:left; font-weight:600; font-size:11.5px; letter-spacing:.4px; text-transform:uppercase; color:var(--dim); padding:8px 12px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .lt td { padding:7px 12px; border-bottom:1px solid var(--line2); vertical-align:middle; --ring:var(--panel); transition:background var(--fast) var(--ease); }
+  .lt tbody tr:hover td { background:rgba(255,255,255,.035); }
+  .lt th.c, .lt td.c { width:38px; padding-right:2px; }
   .lt input[type=checkbox] { width:15px; height:15px; margin:0; vertical-align:middle; accent-color:var(--accent); }
-  .lt td.nm { overflow-wrap:anywhere; cursor:pointer; color:#3a4352; }
-  .lt tr.sel td { background:#f4f8fd; --ring:#f4f8fd; }
+  .lt td.nm { overflow-wrap:anywhere; cursor:pointer; color:var(--muted); }
+  .lt tr.sel td { background:rgba(255,255,255,.06); --ring:#202020; }
   .lt tr.sel td.nm { color:var(--ink); font-weight:600; }
-  .lt tr.busy td { background:#e7effa; --ring:#e7effa; }
+  .lt tr.busy td { background:var(--accent-soft); --ring:#2a1016; }
   .lt td.rv { width:78px; } .lt td.sp { width:80px; white-space:nowrap; } .lt td.ty { width:84px; color:var(--muted); }
-  .lt td.res { width:1%; white-space:nowrap; padding-right:14px; }
-  .lt input.rev { width:58px; padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:#fff; }
+  .lt td.res { width:1%; white-space:nowrap; padding-right:16px; }
+  .lt input.rev { width:58px; padding:3px 8px; border:1px solid var(--line); border-radius:8px; background:#0c0c0c; color:var(--ink); outline:none; }
+  .lt input.rev:focus { border-color:#555; }
   .lt input.rev.need { border-color:var(--err); background:var(--err-soft); }
   .rn { font-size:12px; margin-left:12px; vertical-align:middle; }
   .rn.err { color:var(--err); } .rn.warn { color:var(--warn); } .rn.mut { color:var(--muted); }
-  .spin-s { display:inline-block; width:13px; height:13px; border-radius:50%; border:2px solid var(--accent-line); border-top-color:var(--accent); animation:spin .8s linear infinite; vertical-align:middle; }
+  .spin-s { display:inline-block; width:13px; height:13px; border-radius:50%; border:2px solid rgba(255,255,255,.18); border-top-color:var(--ink); animation:spin .8s linear infinite; vertical-align:middle; }
   details.pickm { position:relative; display:inline-block; }
-  details.pickm summary { list-style:none; cursor:pointer; padding:2px 8px; border:1px solid var(--line); border-radius:6px; background:#fff; color:#3a4352; }
+  details.pickm summary { list-style:none; cursor:pointer; padding:2px 10px; border:1px solid var(--line); border-radius:999px; background:var(--raise); color:var(--ink); transition:background var(--fast); }
+  details.pickm summary:hover { background:#333; }
   details.pickm summary::-webkit-details-marker { display:none; }
-  details.pickm summary::after { content:""; display:inline-block; width:5px; height:5px; margin:0 0 2px 7px; border:solid #7a8496; border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
-  details.pickm[open] summary { border-color:var(--accent-line); background:var(--accent-soft); }
-  .menu { position:fixed; z-index:20; min-width:270px; max-width:380px; max-height:260px; overflow:auto; background:#fff; border:1px solid var(--line); border-radius:9px; box-shadow:0 10px 28px rgba(28,36,48,.18); padding:6px 0; white-space:normal; }
+  details.pickm summary::after { content:""; display:inline-block; width:5px; height:5px; margin:0 0 2px 7px; border:solid var(--muted); border-width:0 1.5px 1.5px 0; transform:rotate(45deg); }
+  details.pickm[open] summary { border-color:#f1f1f1; background:#f1f1f1; color:#0f0f0f; }
+  .menu { position:fixed; z-index:20; min-width:270px; max-width:380px; max-height:260px; overflow:auto; background:#212121; border:1px solid #333; border-radius:12px; box-shadow:0 18px 40px rgba(0,0,0,.55); padding:6px 0; white-space:normal; animation:rise var(--fast) var(--ease); }
   .menu p { margin:2px 12px 6px; font-weight:600; font-size:12.5px; }
-  .menu label { display:flex; gap:9px; align-items:flex-start; padding:5px 12px; cursor:pointer; word-break:break-all; }
-  .menu label:hover { background:#f4f6f9; }
-  .menu input { margin-top:2px !important; }
-  .empty { padding:18px 14px; color:var(--muted); }
+  .menu label { display:flex; gap:9px; align-items:flex-start; padding:6px 12px; cursor:pointer; word-break:break-all; }
+  .menu label:hover { background:var(--hover); }
+  .menu input { margin-top:2px !important; accent-color:var(--accent); }
+  .empty { padding:22px 16px; color:var(--muted); }
   .empty:empty { display:none; }
   .empty.err { color:var(--err); }
-  .actbar { position:sticky; bottom:0; z-index:3; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 12px; border-top:1px solid var(--line); background:var(--panel); border-radius:0 0 11px 11px; }
+  .actbar { position:sticky; bottom:0; z-index:3; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap; padding:12px 14px; border-top:1px solid var(--line); background:rgba(22,22,22,.94); backdrop-filter:blur(8px); }
   .acts { display:flex; gap:8px; flex-wrap:wrap; }
   .info { min-height:20px; }
   .errt { color:var(--err); }
   .tl { display:inline-flex; align-items:center; gap:5px; margin-right:14px; font-weight:600; }
   .tl i { width:15px; height:15px; border-radius:50%; display:inline-flex; align-items:center; justify-content:center; }
   .tl i svg { width:10px; height:10px; fill:none; stroke:#fff; stroke-width:1.9; stroke-linecap:round; stroke-linejoin:round; }
-  .tl.ok i { background:var(--ok); } .tl.warn i { background:var(--warn); } .tl.err i { background:var(--err); } .tl.skip i { background:#a3abb7; }
-  .progress { height:3px; background:transparent; border-radius:0 0 11px 11px; overflow:hidden; }
-  .progress > div { height:100%; width:0; background:var(--accent); transition:width .3s; }
+  .tl.ok i { background:var(--ok); } .tl.warn i { background:var(--warn); } .tl.err i { background:var(--err); } .tl.skip i { background:#555; }
+  .progress { height:3px; background:transparent; overflow:hidden; }
+  .progress > div { height:100%; width:0; background:var(--accent); transition:width .45s var(--ease); box-shadow:0 0 10px var(--accent); }
 
-  footer { margin-top:12px; color:var(--muted); font-size:12px; display:flex; gap:16px; align-items:center; }
+  footer { margin-top:14px; color:var(--dim); font-size:12px; display:flex; gap:16px; align-items:center; }
+  footer button.link { color:var(--muted); }
 
   /* STEP choice dialog (single drawing) */
-  .overlay { position:fixed; inset:0; background:rgba(20,28,40,.42); display:flex; align-items:flex-start; justify-content:center; padding:28px 12px; overflow:auto; z-index:10; }
-  .dialog { background:#fff; border-radius:12px; width:100%; max-width:540px; box-shadow:0 16px 44px rgba(0,0,0,.28); }
-  .dialog h2 { margin:0; padding:16px 18px 2px; font:600 16px/1.3 var(--tech); }
-  .dialog .sub { color:var(--muted); padding:0 18px 10px; margin:0; }
-  .dialog .body { padding:0 18px 4px; }
-  .pick { border:1px solid var(--line); border-radius:9px; max-height:300px; overflow:auto; }
-  .pick label { display:flex; gap:10px; align-items:flex-start; padding:8px 12px; border-bottom:1px solid var(--line2); cursor:pointer; }
+  .overlay { position:fixed; inset:0; background:rgba(0,0,0,.6); backdrop-filter:blur(3px); display:flex; align-items:flex-start; justify-content:center; padding:32px 12px; overflow:auto; z-index:10; animation:fade var(--fast) var(--ease); }
+  .dialog { background:#212121; border:1px solid #333; border-radius:18px; width:100%; max-width:540px; box-shadow:0 24px 60px rgba(0,0,0,.6); animation:rise var(--med) var(--ease); }
+  .dialog h2 { margin:0; padding:18px 20px 2px; font:600 16px/1.3 var(--tech); }
+  .dialog .sub { color:var(--muted); padding:0 20px 10px; margin:0; }
+  .dialog .body { padding:0 20px 4px; }
+  .pick { border:1px solid var(--line); border-radius:12px; max-height:300px; overflow:auto; background:var(--panel); }
+  .pick label { display:flex; gap:10px; align-items:flex-start; padding:9px 12px; border-bottom:1px solid var(--line2); cursor:pointer; transition:background var(--fast); }
   .pick label:last-child { border-bottom:0; }
-  .pick label:hover { background:#f5f7fa; }
+  .pick label:hover { background:var(--hover); }
   .pick input { margin-top:3px; width:15px; height:15px; accent-color:var(--accent); }
   .pick .nm { font-weight:600; word-break:break-all; }
   .pick .meta { color:var(--muted); font-size:12px; }
-  .tools { display:flex; gap:14px; margin:8px 0 12px; }
-  .field { margin:4px 0 12px; }
-  .field label { display:block; font-weight:600; margin-bottom:4px; }
-  .field input { width:100%; padding:7px 9px; border:1px solid var(--line); border-radius:7px; }
-  .field .hint { color:var(--muted); font-size:12px; margin-top:3px; }
-  .preview { font-weight:600; word-break:break-all; }
-  .preview.mut { font-weight:400; }
-  .dialog .foot { display:flex; justify-content:flex-end; gap:8px; padding:12px 18px 16px; border-top:1px solid var(--line2); margin-top:6px; }
+  .tools { display:flex; gap:14px; margin:10px 0 12px; }
+  .field { margin:4px 0 14px; }
+  .field label { display:block; font-weight:600; margin-bottom:5px; }
+  .field input { width:100%; padding:8px 12px; border:1px solid var(--line); border-radius:10px; background:#0c0c0c; color:var(--ink); outline:none; }
+  .field input:focus { border-color:#555; }
+  .field .hint { color:var(--muted); font-size:12px; margin-top:4px; }
+  .preview { font-weight:600; word-break:break-all; font-family:var(--mono); font-size:12.5px; }
+  .preview.mut { font-weight:400; font-family:var(--ui); }
+  .dialog .foot { display:flex; justify-content:flex-end; gap:8px; padding:14px 20px 18px; border-top:1px solid var(--line); margin-top:6px; }
   .warnline { color:var(--warn); font-size:12.5px; margin-top:6px; }
+
+  /* Table Editor tab */
+  .te-bar { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:12px 14px; border-bottom:1px solid var(--line); }
+  .te-bar select { flex:1 1 260px; min-width:0; padding:7px 34px 7px 14px; border:1px solid var(--line); border-radius:999px; background:var(--panel2); color:var(--ink); outline:none; cursor:pointer;
+                   appearance:none; background-image:linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+                   background-position:calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size:5px 5px; background-repeat:no-repeat; transition:border-color var(--fast); }
+  .te-bar select:hover, .te-bar select:focus { border-color:#555; }
+  .te-bar select option { background:#212121; color:var(--ink); }
+  .te-tools { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:10px 14px; border-bottom:1px solid var(--line); animation:fade var(--med) var(--ease); }
+  .grp { display:inline-flex; align-items:center; gap:2px; padding:2px; border-radius:999px; background:var(--panel2); border:1px solid var(--line); }
+  .grp > b { padding:0 8px 0 10px; color:var(--dim); font:600 11px var(--ui); letter-spacing:.5px; text-transform:uppercase; }
+  .grp button { border:0; background:transparent; padding:5px 11px; }
+  .grp button:hover:not(:disabled) { background:var(--hover2); }
+  .te-sp { flex:1; }
+  #teRef { font:600 12px var(--mono); color:var(--muted); min-width:64px; text-align:right; }
+  .te-grid { overflow:auto; max-height:calc(100vh - 290px); min-height:140px; outline:none; }
+  table.g { border-collapse:separate; border-spacing:0; font:12.5px/1.45 var(--mono); user-select:none; }
+  .g th { position:sticky; top:0; z-index:2; background:var(--panel); color:var(--dim); font:600 11px var(--ui); padding:5px 8px; border-right:1px solid var(--line2); border-bottom:1px solid var(--line); cursor:pointer; transition:color var(--fast), background var(--fast); }
+  .g th:hover { color:var(--ink); }
+  .g th.rh { left:0; z-index:1; text-align:right; min-width:34px; } .g thead th.rh { z-index:3; }
+  .g th.hl { color:var(--ink); background:#242424; box-shadow:inset 0 -2px 0 var(--accent); }
+  .g tbody th.hl { box-shadow:inset -2px 0 0 var(--accent); }
+  .g td { border-right:1px solid var(--line2); border-bottom:1px solid var(--line2); padding:5px 9px; min-width:64px; max-width:320px; white-space:pre-wrap; vertical-align:top; cursor:cell; color:var(--ink);
+          transition:background var(--fast) var(--ease); }
+  .g td.in { background:rgba(255,0,51,.10); }
+  .g td.cur { box-shadow:inset 0 0 0 2px var(--accent); }
+  .g td.dirty { background:rgba(242,169,0,.16); } .g td.dirty.in { background:rgba(242,169,0,.24); }
+  .g td.cov { background:repeating-linear-gradient(135deg, #1a1a1a 0 6px, #141414 6px 12px); color:var(--dim); cursor:not-allowed; }
+  .g td.edit { background:#0c0c0c; box-shadow:inset 0 0 0 2px #f1f1f1; user-select:text; cursor:text; }
+  .te-empty { padding:40px 16px; color:var(--muted); text-align:center; }
+  #teStatus { min-height:20px; padding:9px 14px; border-top:1px solid var(--line); font-size:12.5px; color:var(--muted); animation:fade var(--fast) var(--ease); }
+  #teStatus.ok { color:var(--ok); } #teStatus.err { color:var(--err); } #teStatus.warn { color:var(--warn); }
+  #teStatus:empty { display:none; }
+  /* v1.13.0: text format bar + row/column sizes */
+  .te-fmt { display:flex; gap:8px; align-items:center; flex-wrap:wrap; padding:8px 14px; border-bottom:1px solid var(--line); animation:fade var(--med) var(--ease); }
+  .te-fmt label { display:inline-flex; align-items:center; gap:5px; color:var(--dim); font:600 11px var(--ui); letter-spacing:.4px; text-transform:uppercase; }
+  .te-fmt input { width:62px; padding:5px 8px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--ink); font:12.5px var(--mono); outline:none; text-transform:none; letter-spacing:0; }
+  .te-fmt input.font { width:120px; }
+  .te-fmt input:focus { border-color:#555; }
+  .te-fmt input:disabled { opacity:.35; }
+  .grp button.on { background:#f1f1f1; color:#0f0f0f; }
+  .grp button.ico { padding:5px 8px; line-height:0; }
+  .grp button.ico svg { width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; }
+  .te-fmt .vsep { width:1px; align-self:stretch; background:var(--line); margin:0 2px; }
+  .g col.rhc { width:40px; }
+  .g { table-layout:fixed; }
+  .g td { overflow:hidden; max-width:none; }
+  .g th[data-col], .g th[data-row] { position:sticky; }
+  .g .rz { position:absolute; z-index:4; }
+  .g th[data-col] .rz { top:0; right:-3px; width:7px; height:100%; cursor:col-resize; }
+  .g th[data-row] .rz { left:0; bottom:-3px; height:7px; width:100%; cursor:row-resize; }
+  .g .rz:hover, .g .rz.on { background:var(--accent); opacity:.7; }
+  .te-guide { position:fixed; z-index:50; background:var(--accent); pointer-events:none; }
+  .te-tip { position:fixed; z-index:51; padding:3px 8px; border-radius:6px; background:#f1f1f1; color:#0f0f0f; font:600 11.5px var(--mono); pointer-events:none; }
 </style>
 </head>
 <body>
+<div class="deco deco1" aria-hidden="true"></div><div class="deco deco2" aria-hidden="true"></div>
 <div class="wrap">
   <header>
     <h1>Release Package</h1>
@@ -215,8 +346,12 @@
       <button role="tab" data-view="single" class="on" aria-selected="true">Drawing</button>
       <button role="tab" data-view="batch" aria-selected="false">Batch</button>
       <button role="tab" data-view="step" aria-selected="false">STEP files</button>
+      <button role="tab" data-view="tbl" aria-selected="false">Table Editor</button>
     </nav>
   </header>
+  <div id="themeBanner" aria-hidden="true"></div>
+  <div class="keybar" id="keybar" aria-label="Shortcuts"></div>
+  <div id="keyhelp"></div>
   <p class="where hidden" id="where">Saving to <span id="wdText"></span><button class="link" id="wdChange" type="button">Change</button></p>
 
   <div class="upd hidden" id="upd" role="status" aria-live="polite"></div>
@@ -237,9 +372,41 @@
 
   <section id="batchView" class="hidden"></section>
   <section id="stepView" class="hidden"></section>
+  <section id="tblView" class="hidden">
+    <div class="panel">
+      <div class="te-bar">
+        <select id="tePick" aria-label="Table" disabled><option>Connecting to Creo&hellip;</option></select>
+        <button id="teBPick" disabled title="Then click a table in the drawing">Pick in drawing</button>
+        <button id="teReload" class="icon" disabled title="Read the drawing again" aria-label="Read the drawing again"><svg viewBox="0 0 16 16"><path d="M13.2 6.2A5.4 5.4 0 1 0 13.4 9.8"/><path d="M13.6 2.6v3.8H9.8"/></svg></button>
+      </div>
+      <div class="te-tools hidden" id="teTools">
+        <button id="teWrite" class="primary" disabled title="Send the yellow cells to Creo (Ctrl+S)">Write changes</button>
+        <button id="teUndo" disabled title="Undo (Ctrl+Z)">Undo</button>
+        <button id="teCopy" disabled title="Copy (Ctrl+C) - pastes into Excel">Copy</button>
+        <span class="grp"><b>Row</b><button data-teop="rowAbove" title="Insert a row above">Above</button><button data-teop="rowBelow" title="Insert a row below">Below</button><button data-teop="dupRows" title="Duplicate the selected rows">Duplicate</button><button data-teop="delRows" title="Delete the selected rows">Delete</button></span>
+        <span class="grp"><b>Column</b><button data-teop="colLeft" title="Insert a column to the left">Left</button><button data-teop="colRight" title="Insert a column to the right">Right</button><button data-teop="dupCols" title="Duplicate the selected columns">Duplicate</button><button data-teop="delCols" title="Delete the selected columns">Delete</button></span>
+        <span class="te-sp"></span><span id="teRef"></span>
+      </div>
+      <div class="te-fmt hidden" id="teFmt" title="Changes the text of the selected cells in Creo straight away (Ctrl+Z undoes). Empty cells have no text to format.">
+        <label>Font <input class="font" id="teFFont" list="teFonts" spellcheck="false"></label>
+        <datalist id="teFonts"><option value="font"><option value="isofont"><option value="filled"><option value="leroy"><option value="cal_grek"><option value="Arial"><option value="Arial Narrow"><option value="Times New Roman"><option value="Courier New"><option value="Segoe UI"></datalist>
+        <label title="Text height, in drawing units">Height <input id="teFHeight" inputmode="decimal"></label>
+        <label title="Width factor (1 = normal)">Width <input id="teFWidth" inputmode="decimal"></label>
+        <label title="Slant angle in degrees (italic look)">Slant <input id="teFSlant" inputmode="decimal"></label>
+        <label title="Line thickness of stroke fonts (the closest Creo has to bold)">Thick <input id="teFThick" inputmode="decimal"></label>
+        <span class="grp"><button id="teFU" title="Underline" style="text-decoration:underline">U</button></span>
+        <span class="grp" id="teFH"><button class="ico" data-hj="H_JUSTIFY_LEFT" title="Align left"><svg viewBox="0 0 16 16"><path d="M2 3h12M2 6.5h8M2 10h12M2 13.5h8"/></svg></button><button class="ico" data-hj="H_JUSTIFY_CENTER" title="Align centre"><svg viewBox="0 0 16 16"><path d="M2 3h12M4 6.5h8M2 10h12M4 13.5h8"/></svg></button><button class="ico" data-hj="H_JUSTIFY_RIGHT" title="Align right"><svg viewBox="0 0 16 16"><path d="M2 3h12M6 6.5h8M2 10h12M6 13.5h8"/></svg></button></span>
+        <span class="grp" id="teFV"><button class="ico" data-vj="V_JUSTIFY_TOP" title="Align top"><svg viewBox="0 0 16 16"><path d="M2 2.5h12M8 5.5v8M5.5 8 8 5.5 10.5 8"/></svg></button><button class="ico" data-vj="V_JUSTIFY_MIDDLE" title="Align middle"><svg viewBox="0 0 16 16"><path d="M2 8h12M8 1.5v4M8 10.5v4"/></svg></button><button class="ico" data-vj="V_JUSTIFY_BOTTOM" title="Align bottom"><svg viewBox="0 0 16 16"><path d="M2 13.5h12M8 2.5v8M5.5 8 8 10.5 10.5 8"/></svg></button></span>
+        <label title="Height of the selected rows, in Creo's units (or drag a row number's bottom edge)">Row <input id="teSRow" inputmode="decimal"></label>
+        <label title="Width of the selected columns, in Creo's units (or drag a column letter's right edge)">Col <input id="teSCol" inputmode="decimal"></label>
+      </div>
+      <div class="te-grid" id="teGw" tabindex="0" title="Drag to select &middot; Ctrl+C / Ctrl+V with Excel &middot; type or F2 to edit &middot; Alt+Enter new line &middot; Delete clears &middot; Ctrl+Z undo"><table class="g" id="teGrid"></table><div class="te-empty" id="teEmpty">Pick a table in the drawing, or choose one above.</div></div>
+      <div id="teStatus" role="status" aria-live="polite"></div>
+    </div>
+  </section>
 
   <footer>
-    <span id="verText">v1.5.2</span>
+    <span id="verText">v1.14.0</span>
     <button class="link" id="selfTestBtn" type="button" title="Checks PowerShell, the working folder and zipping. Log: %TEMP%\ReleasePackage\last_run.log">Test setup</button>
   </footer>
 </div>
@@ -454,13 +621,23 @@ function exportOneStep(m) {
   for (var c = 0; c < configs.length && !done; c++) {
     try {
       var flags = pfcGeometryFlags.Create();
-      flags.AsSolids = true;
+      flags.AsSolids = true; flags.AsQuilts = false; flags.AsSurfaces = false; flags.AsWireframe = false;
       m.Export(file, pfcSTEP3DExportInstructions.Create(configs[c][1], flags));
       done = configs[c][0];
     } catch (e) { lastErr = e; }
   }
   if (done) return { name: name.toUpperCase(), file: file, ok: true, mode: done, ms: Date.now() - t0 };
   return { name: name.toUpperCase(), file: file, ok: false, error: errText(lastErr) };
+}
+
+// Solids-only STEP (v1.14.0). Since Creo 5 the STEP export follows the session's export profile and ignores the
+// geometry flags above, so the default profile put quilts, datums and hidden items in the file. This loads our
+// profile (release_package_step.dep_step next to this page: Solids on; Quilts, Datums, Annotations, Hidden entities,
+// Parameters, Construction bodies off - the same as a hand-recorded Save As STEP mapkey). It stays the session's STEP profile,
+// also for File > Save As > STEP, until Creo restarts or another profile is loaded.
+function loadStepProfile(path) {
+  try { getSession().ExportProfileLoad(path); return { ok: true }; }
+  catch (e) { return { ok: false, error: errText(e) }; }
 }
 
 // STEP page: a part or assembly by name (type "prt", "asm" or "" = try part, then assembly).
@@ -681,6 +858,366 @@ function chooseWorkingDirectory() {
     return { ok: false, error: m };
   }
 }
+// ===================== Table Editor (v1.11.0; was table-editor.html, proven in Creo 2026-12-02) =====================
+// Empty cells throw XToolkitGeneralError on GetText (read as ""); GetRowSize/GetColumnSize count from 0.
+function teCurrentDrawing() {
+  var m = null;
+  try { m = getSession().CurrentModel; } catch (e) {}
+  if (!m) throw new Error("No model in the active window");
+  if (m.Type !== pfcModelType.MDL_DRAWING) throw new Error("Active window is not a drawing (" + m.InstanceName + ")");
+  return m;
+}
+function teTablesOf(d) { return toArray(d.ListTables()); }
+function teTableId(t, i) { try { if (t.Id !== undefined) return Number(t.Id); } catch (e) {} try { return Number(t.GetId()); } catch (e) {} return -1000 - i; }
+function teTableById(d, id) {
+  var ts = teTablesOf(d);
+  for (var i = 0; i < ts.length; i++) { if (teTableId(ts[i], i) === id) return ts[i]; }
+  throw new Error("Table " + id + " is no longer on the drawing. List tables again.");
+}
+function teMakeCell(r, c) {
+  try { return pfcTableCell.Create(r, c); } catch (e) {}
+  return pfcCreate("pfcTableCell").Create(r, c);
+}
+function teTextMode() {
+  try { if (typeof pfcParamMode !== "undefined" && pfcParamMode.DWGTABLE_NORMAL !== undefined) return pfcParamMode.DWGTABLE_NORMAL; } catch (e) {}
+  return 0;
+}
+// Creo throws XToolkitGeneralError (ProDwgtableCelltextGet) for an EMPTY cell, so that error reads as "".
+function teCellText(t, r, c) {
+  try { return toArray(t.GetText(teMakeCell(r, c), teTextMode())).join("\n"); }
+  catch (e) { if (/CelltextGet|GeneralError/i.test(errText(e))) return ""; throw e; }
+}
+function teSize(t) { return { rows: Number(t.GetRowCount()), cols: Number(t.GetColumnCount()) }; }
+function teRepaint(t) { try { t.Display(); return "Display"; } catch (e) { return "Display failed: " + errText(e); } }
+// v1.13.0: after a row/column is deleted, Display() alone left the old text on screen until a regenerate
+// (rev table, 2026-12-03). Erase the table BEFORE changing its structure, Display it after, then repaint the window.
+function teErase(t) { try { t.Erase(); return true; } catch (e) { return false; } }
+function teRedraw(t) {
+  var out = teRepaint(t);
+  try { var w = getSession().CurrentWindow; if (w) { try { w.Repaint(); out += "+Repaint"; } catch (e) { try { w.Refresh(); out += "+Refresh"; } catch (e2) {} } } } catch (e) {}
+  return out;
+}
+// v1.13.0: which way the table grows. Creo numbers cells from the table's origin corner, so a table whose origin is
+// its top-RIGHT corner (most rev tables) has column 1 on the right, and one whose origin is at the bottom has row 1
+// at the bottom. GetInfo(0).Origin compared with the Outline tells which corner it is.
+function tePt(v, i) { try { var x = v[i]; if (x !== undefined && x !== null) return x; } catch (e) {} try { return v.Item(i); } catch (e) {} return undefined; }
+function teDirection(t) {
+  var d = { rtl: false, btt: false };
+  try {
+    var info = t.GetInfo(0), o = info.Origin, ol = info.Outline, a = tePt(ol, 0), b = tePt(ol, 1);
+    var ox = Number(tePt(o, 0)), oy = Number(tePt(o, 1));
+    var x1 = Math.min(Number(tePt(a, 0)), Number(tePt(b, 0))), x2 = Math.max(Number(tePt(a, 0)), Number(tePt(b, 0)));
+    var y1 = Math.min(Number(tePt(a, 1)), Number(tePt(b, 1))), y2 = Math.max(Number(tePt(a, 1)), Number(tePt(b, 1)));
+    if (isFinite(ox) && isFinite(x1) && x2 > x1) d.rtl = Math.abs(ox - x2) < Math.abs(ox - x1);
+    if (isFinite(oy) && isFinite(y1) && y2 > y1) d.btt = Math.abs(oy - y1) < Math.abs(oy - y2);
+    d.origin = [ox, oy]; d.box = [x1, y1, x2, y2];
+  } catch (e) { d.err = errText(e); }
+  return d;
+}
+
+// Lines of text -> SetText. Array worked in v0.1; stringseq kept as fallback. Empty text tries [""] then [].
+var TE_SEQ_WAYS = [
+  ["array", function (a) { return a; }],
+  ["stringseq", function (a) { var s = pfcCreate("stringseq"); for (var i = 0; i < a.length; i++) s.Append(a[i]); return s; }]
+];
+var TE_EMPTY_WAY = null;
+function teSetCell(t, r, c, text) {
+  var cands = text === "" ? [[""], []] : [String(text).split("\n")];
+  if (text === "" && TE_EMPTY_WAY !== null) cands = [cands[TE_EMPTY_WAY]].concat(cands);
+  var errs = [];
+  for (var k = 0; k < cands.length; k++) for (var w = 0; w < TE_SEQ_WAYS.length; w++) {
+    try {
+      t.SetText(teMakeCell(r, c), TE_SEQ_WAYS[w][1](cands[k]));
+      if (text === "" && TE_EMPTY_WAY === null) TE_EMPTY_WAY = k;
+      return TE_SEQ_WAYS[w][0] + (text === "" ? " (empty as " + JSON.stringify(cands[k]) + ")" : "");
+    } catch (e) { errs.push(TE_SEQ_WAYS[w][0] + " " + JSON.stringify(cands[k]).slice(0, 20) + ": " + errText(e)); }
+  }
+  throw new Error(errs.join(" | "));
+}
+function teAllTexts(t) {
+  var sz = teSize(t), texts = [], errs = [];
+  for (var r = 1; r <= sz.rows; r++) {
+    var row = [];
+    for (var c = 1; c <= sz.cols; c++) {
+      try { row.push(teCellText(t, r, c)); } catch (e) { row.push(""); errs.push("R" + r + "C" + c + ": " + errText(e)); }
+    }
+    texts.push(row);
+  }
+  return { rows: sz.rows, cols: sz.cols, texts: texts, errors: errs };
+}
+
+function teListTables() {
+  var d = teCurrentDrawing(), ts = teTablesOf(d), out = [];
+  for (var i = 0; i < ts.length; i++) {
+    var t = ts[i], o = { index: i, id: teTableId(t, i) };
+    try { var sz = teSize(t); o.rows = sz.rows; o.cols = sz.cols; } catch (e) { o.err = errText(e); }
+    try { o.sheet = Number(t.GetSegmentSheet(0)); } catch (e) { o.sheet = "?"; }
+    try { o.first = teCellText(t, 1, 1); } catch (e) { o.first = "(" + errText(e) + ")"; }
+    out.push(o);
+  }
+  var cur = 0; try { cur = Number(d.CurrentSheetNumber); } catch (e) {}
+  return { drawing: String(d.InstanceName), sheets: Number(d.NumberOfSheets) || 0, currentSheet: cur, tables: out };
+}
+function teReadTable(id) { var t = teTableById(teCurrentDrawing(), id), r = teAllTexts(t); r.dir = teDirection(t); return r; }
+
+function teWriteCells(id, edits) {
+  var t = teTableById(teCurrentDrawing(), id), done = 0, fails = [], ways = {};
+  for (var i = 0; i < edits.length; i++) {
+    try { ways[teSetCell(t, edits[i].r, edits[i].c, edits[i].text)] = true; done++; }
+    catch (e) { fails.push({ r: edits[i].r, c: edits[i].c, e: errText(e) }); }
+  }
+  return { done: done, fails: fails, ways: Object.keys(ways), repaint: teRepaint(t) };
+}
+
+// ---- structural primitives; each returns its inverse so the page can undo ----
+// GetRowSize / GetColumnSize count from 0 (proven 2026-12-02: the last index returned 0), cells count from 1.
+function teRowHeight(t, r) { try { var h = Number(t.GetRowSize(0, r - 1)); if (h > 0) return h; } catch (e) {} return 7.41; }
+function teColWidth(t, c) { try { var w = Number(t.GetColumnSize(0, c - 1)); if (w > 0) return w; } catch (e) {} return 25; }
+function teInsert(t, fn, after, sz) {
+  var tries = after === 0 ? [0, null] : [after], errs = [];
+  for (var k = 0; k < tries.length; k++) {
+    try { t[fn](sz, tries[k], false); return; } catch (e) { errs.push(fn + "(" + sz + ", " + tries[k] + "): " + errText(e)); }
+  }
+  throw new Error(errs.join(" | "));
+}
+function tePrim(t, p) {
+  if (p.op === "insRow") { teInsert(t, "InsertRow", p.after, p.size); return { op: "delRow", i: p.after + 1 }; }
+  if (p.op === "insCol") { teInsert(t, "InsertColumn", p.after, p.size); return { op: "delCol", i: p.after + 1 }; }
+  if (p.op === "delRow") { var h = teRowHeight(t, p.i); t.DeleteRow(p.i, false); return { op: "insRow", after: p.i - 1, size: h }; }
+  if (p.op === "delCol") { var w = teColWidth(t, p.i); t.DeleteColumn(p.i, false); return { op: "insCol", after: p.i - 1, size: w }; }
+  throw new Error("unknown primitive " + p.op);
+}
+function teRunPrims(t, list) {
+  var inv = [], done = [];
+  for (var i = 0; i < list.length; i++) { inv.unshift(tePrim(t, list[i])); done.push(list[i].op + JSON.stringify(list[i].i || list[i].after)); }
+  return { inverse: inv, done: done };
+}
+
+// op on the selected rows r1..r2 / columns c1..c2 (1-based)
+function teTableOp(id, op, r1, r2, c1, c2) {
+  var t = teTableById(teCurrentDrawing(), id), before = teSize(t), list = [], copy = null, k, i;
+  teErase(t);
+  var nr = r2 - r1 + 1, nc = c2 - c1 + 1;
+  if (op === "rowAbove") list.push({ op: "insRow", after: r1 - 1, size: teRowHeight(t, r1) });
+  else if (op === "rowBelow") list.push({ op: "insRow", after: r2, size: teRowHeight(t, r2) });
+  else if (op === "colLeft") list.push({ op: "insCol", after: c1 - 1, size: teColWidth(t, c1) });
+  else if (op === "colRight") list.push({ op: "insCol", after: c2, size: teColWidth(t, c2) });
+  else if (op === "delRows") { if (nr >= before.rows) throw new Error("Can't delete every row"); for (i = r2; i >= r1; i--) list.push({ op: "delRow", i: i }); }
+  else if (op === "delCols") { if (nc >= before.cols) throw new Error("Can't delete every column"); for (i = c2; i >= c1; i--) list.push({ op: "delCol", i: i }); }
+  else if (op === "dupRows") {
+    copy = [];
+    for (k = 0; k < nr; k++) { var rv = []; for (i = 1; i <= before.cols; i++) { try { rv.push(teCellText(t, r1 + k, i)); } catch (e) { rv.push(""); } } copy.push(rv); }
+    for (k = 0; k < nr; k++) list.push({ op: "insRow", after: r2 + k, size: teRowHeight(t, r1 + k) });
+  } else if (op === "dupCols") {
+    copy = [];
+    for (k = 0; k < nc; k++) { var cv = []; for (i = 1; i <= before.rows; i++) { try { cv.push(teCellText(t, i, c1 + k)); } catch (e) { cv.push(""); } } copy.push(cv); }
+    for (k = 0; k < nc; k++) list.push({ op: "insCol", after: c2 + k, size: teColWidth(t, c1 + k) });
+  } else throw new Error("unknown op " + op);
+  var res, fails = [];
+  try { res = teRunPrims(t, list); } catch (e) { teRedraw(t); throw e; }      // never leave the table erased
+  if (op === "dupRows") for (k = 0; k < nr; k++) for (i = 1; i <= before.cols; i++) if (copy[k][i - 1]) { try { teSetCell(t, r2 + 1 + k, i, copy[k][i - 1]); } catch (e) { fails.push("R" + (r2 + 1 + k) + "C" + i + ": " + errText(e)); } }
+  if (op === "dupCols") for (k = 0; k < nc; k++) for (i = 1; i <= before.rows; i++) if (copy[k][i - 1]) { try { teSetCell(t, i, c2 + 1 + k, copy[k][i - 1]); } catch (e) { fails.push("R" + i + "C" + (c2 + 1 + k) + ": " + errText(e)); } }
+  return { done: res.done, inverse: res.inverse, fails: fails, repaint: teRedraw(t), before: before, after: teSize(t) };
+}
+
+// Undo: run the inverse primitives, then write back every cell whose text differs from the snapshot.
+function teRestoreTable(id, inverse, snap) {
+  var t = teTableById(teCurrentDrawing(), id), log = [];
+  if (inverse && inverse.length) { teErase(t); try { log = teRunPrims(t, inverse).done; } catch (e) { teRedraw(t); throw e; } }
+  var sz = teSize(t);
+  if (sz.rows !== snap.rows || sz.cols !== snap.cols) { teRedraw(t); throw new Error("Size is " + sz.rows + "×" + sz.cols + " after undo, expected " + snap.rows + "×" + snap.cols); }
+  var written = 0, fails = [];
+  for (var r = 1; r <= sz.rows; r++) for (var c = 1; c <= sz.cols; c++) {
+    var want = snap.texts[r - 1][c - 1], now = "";
+    try { now = teCellText(t, r, c); } catch (e) {}
+    if (now === want) continue;
+    try { teSetCell(t, r, c, want); written++; } catch (e) { fails.push("R" + r + "C" + c + ": " + errText(e)); }
+  }
+  return { structural: log, written: written, fails: fails, repaint: log.length ? teRedraw(t) : teRepaint(t) };
+}
+
+function tePickTable() {
+  var s = getSession(), opts = pfcSelectionOptions.Create("dwg_table");
+  try { opts.MaxNumSels = 1; } catch (e) {}
+  var sels = toArray(s.Select(opts, null));
+  if (!sels.length) return { picked: false };
+  var item = sels[0].SelItem, info = { picked: true };
+  try { info.itemType = String(item.Type); } catch (e) {}
+  try { info.itemId = Number(item.Id); } catch (e) {}
+  var ts = teTablesOf(teCurrentDrawing());
+  for (var i = 0; i < ts.length; i++) if (teTableId(ts[i], i) === info.itemId) { info.id = info.itemId; info.index = i; }
+  return info;
+}
+
+// ---- text format (v1.13.0): a cell's text is a detail note; its TextStyle is read and changed through
+// GetCellNote -> GetInstructions -> TextLines -> Texts -> Modify. Empty cells have no note, so nothing to format.
+var TE_HJ = ["H_JUSTIFY_LEFT", "H_JUSTIFY_CENTER", "H_JUSTIFY_RIGHT"];
+var TE_VJ = ["V_JUSTIFY_TOP", "V_JUSTIFY_MIDDLE", "V_JUSTIFY_BOTTOM"];
+function teEnumName(enumObj, names, v) {
+  if (v === undefined || v === null) return undefined;
+  try { for (var i = 0; i < names.length; i++) if (enumObj[names[i]] === v || enumObj[names[i]] == v) return names[i]; } catch (e) {}
+  return String(v);
+}
+function teGet(o, names) {
+  for (var i = 0; i < names.length; i++) { try { var v = o[names[i]]; if (v !== undefined && v !== null && typeof v !== "function") return v; } catch (e) {} }
+  return undefined;
+}
+function teNote(t, r, c) { try { return t.GetCellNote(teMakeCell(r, c)) || null; } catch (e) { return null; } }
+function teNoteParts(note) {
+  var instr = note.GetInstructions(true), lines = toArray(instr.TextLines), parts = [];
+  for (var i = 0; i < lines.length; i++) parts.push(toArray(lines[i].Texts));
+  return { instr: instr, lines: lines, parts: parts };
+}
+// style of one text item -> plain object (only the values Creo answered)
+function teTextFmt(tx) {
+  var st = null, f = {};
+  try { st = tx.TextStyle; } catch (e) {}
+  var h = teGet(tx, ["TextHeight"]); if (h === undefined && st) h = teGet(st, ["Height"]);
+  var w = teGet(tx, ["TextWidth"]); if (w === undefined && st) w = teGet(st, ["WidthFactor", "Width"]);
+  var fn = teGet(tx, ["FontName"]); if (fn === undefined && st) fn = teGet(st, ["FontName"]);
+  if (h !== undefined) f.height = Number(h);
+  if (w !== undefined) f.width = Number(w);
+  if (fn !== undefined) f.font = String(fn);
+  var u = teGet(tx, ["IsUnderlined"]); if (u === undefined && st) u = teGet(st, ["IsUnderlined"]);
+  if (u !== undefined) f.underline = !!u;
+  if (st) {
+    var sl = teGet(st, ["SlantAngle"]); if (sl !== undefined) f.slant = Number(sl);
+    var th = teGet(st, ["Thickness"]); if (th !== undefined) f.thick = Number(th);
+    var hj = teGet(st, ["HorJustification"]); if (hj !== undefined) f.hj = teEnumName(pfcHorizontalJustification, TE_HJ, hj);
+    var vj = teGet(st, ["VerJustification"]); if (vj !== undefined) f.vj = teEnumName(pfcVerticalJustification, TE_VJ, vj);
+  }
+  return f;
+}
+function teCellFmt(t, r, c) {
+  var note = teNote(t, r, c);
+  if (!note) return null;
+  var p = teNoteParts(note);
+  for (var i = 0; i < p.parts.length; i++) if (p.parts[i].length) return teTextFmt(p.parts[i][0]);
+  return null;
+}
+function teSetProp(o, name, v) { try { o[name] = v; return o[name] == v || Math.abs(Number(o[name]) - Number(v)) < 1e-9; } catch (e) { return false; } }
+// fmt: { height, width, font, slant, thick, underline, hj, vj } - only the keys given are changed
+function teApplyText(tx, fmt) {
+  var st = null;
+  try { st = tx.TextStyle; } catch (e) {}
+  if (!st) { try { st = pfcTextStyle.Create(); } catch (e) { st = null; } }
+  if (fmt.height !== undefined) { teSetProp(tx, "TextHeight", Number(fmt.height)); if (st) teSetProp(st, "Height", Number(fmt.height)); }
+  if (fmt.width !== undefined) { teSetProp(tx, "TextWidth", Number(fmt.width)); if (st && !teSetProp(st, "WidthFactor", Number(fmt.width))) teSetProp(st, "Width", Number(fmt.width)); }
+  if (fmt.font !== undefined) { teSetProp(tx, "FontName", String(fmt.font)); if (st) teSetProp(st, "FontName", String(fmt.font)); }
+  if (fmt.underline !== undefined) { teSetProp(tx, "IsUnderlined", !!fmt.underline); if (st) teSetProp(st, "IsUnderlined", !!fmt.underline); }
+  if (st) {
+    if (fmt.slant !== undefined) teSetProp(st, "SlantAngle", Number(fmt.slant));
+    if (fmt.thick !== undefined) teSetProp(st, "Thickness", Number(fmt.thick));
+    if (fmt.hj !== undefined) teSetProp(st, "HorJustification", pfcHorizontalJustification[fmt.hj]);
+    if (fmt.vj !== undefined) teSetProp(st, "VerJustification", pfcVerticalJustification[fmt.vj]);
+    try { tx.TextStyle = st; } catch (e) {}
+  }
+}
+function teFormatCell(t, r, c, fmt) {
+  var note = teNote(t, r, c);
+  if (!note) return "empty";
+  var p = teNoteParts(note);
+  for (var i = 0; i < p.parts.length; i++) {
+    for (var j = 0; j < p.parts[i].length; j++) teApplyText(p.parts[i][j], fmt);
+    try { p.lines[i].Texts = p.parts[i]; } catch (e) {}
+  }
+  try { p.instr.TextLines = p.lines; } catch (e) {}
+  note.Modify(p.instr);
+  return "ok";
+}
+// which asked-for values Creo did not keep (read back after Modify)
+function teFmtMissed(want, got) {
+  var miss = [];
+  for (var k in want) {
+    if (!want.hasOwnProperty(k)) continue;
+    var a = want[k], b = got ? got[k] : undefined;
+    if (typeof a === "number" ? !(Math.abs(Number(b) - a) < 1e-6) : String(b).toLowerCase() !== String(a).toLowerCase()) miss.push(k);
+  }
+  return miss;
+}
+// cells [{r, c, fmt}] -> applies each cell's fmt; returns before-formats for undo
+function teFormatCells(id, cells) {
+  var t = teTableById(teCurrentDrawing(), id), before = [], done = 0, empty = 0, fails = [], missed = {};
+  for (var i = 0; i < cells.length; i++) {
+    var x = cells[i], prev = null;
+    try { prev = teCellFmt(t, x.r, x.c); } catch (e) {}
+    try {
+      if (teFormatCell(t, x.r, x.c, x.fmt) === "empty") { empty++; continue; }
+      done++;
+      var old = {}; for (var k in x.fmt) if (x.fmt.hasOwnProperty(k) && prev && prev[k] !== undefined) old[k] = prev[k];
+      before.push({ r: x.r, c: x.c, fmt: old });
+      var m = teFmtMissed(x.fmt, teCellFmt(t, x.r, x.c));
+      for (var q = 0; q < m.length; q++) missed[m[q]] = (missed[m[q]] || 0) + 1;
+    } catch (e) { fails.push({ r: x.r, c: x.c, e: errText(e) }); }
+  }
+  return { done: done, empty: empty, fails: fails, before: before, missed: missed, repaint: teRepaint(t) };
+}
+
+// ---- row height / column width (v1.13.0) ----
+// Creo.js has GetRowSize / GetColumnSize but no setter (checked on Creo 10.0.8.0). If a setter shows up it is used;
+// otherwise a row is rebuilt: insert a row of the new size next to it, copy text + format, delete the old one.
+var TE_ROW_SET = ["SetRowSize", "SetRowHeight"], TE_COL_SET = ["SetColumnSize", "SetColumnWidth"];
+function teSetter(t, names) { for (var i = 0; i < names.length; i++) { try { if (typeof t[names[i]] === "function") return names[i]; } catch (e) {} } return null; }
+function teSizes(t) {
+  var sz = teSize(t), rows = [], cols = [], i;
+  for (i = 1; i <= sz.rows; i++) rows.push(teRowHeight(t, i));
+  for (i = 1; i <= sz.cols; i++) cols.push(teColWidth(t, i));
+  return { rows: rows, cols: cols, rowSetter: teSetter(t, TE_ROW_SET), colSetter: teSetter(t, TE_COL_SET) };
+}
+function teReadSizes(id) { return teSizes(teTableById(teCurrentDrawing(), id)); }
+function teReadFormats(id) {
+  var t = teTableById(teCurrentDrawing(), id), sz = teSize(t), out = [], errs = 0;
+  for (var r = 1; r <= sz.rows; r++) {
+    var row = [];
+    for (var c = 1; c <= sz.cols; c++) { var f = null; try { f = teCellFmt(t, r, c); } catch (e) { errs++; } row.push(f); }
+    out.push(row);
+  }
+  return { fmts: out, errors: errs };
+}
+function teRebuild(t, kind, i, size) {
+  var sz = teSize(t), n = kind === "row" ? sz.cols : sz.rows, keep = [], k, txt, fmt;
+  for (k = 1; k <= n; k++) {
+    var rr = kind === "row" ? i : k, cc = kind === "row" ? k : i;
+    txt = ""; fmt = null;
+    try { txt = teCellText(t, rr, cc); } catch (e) {}
+    if (txt !== "") { try { fmt = teCellFmt(t, rr, cc); } catch (e) {} }
+    keep.push({ t: txt, f: fmt });
+  }
+  if (kind === "row") teInsert(t, "InsertRow", i, size); else teInsert(t, "InsertColumn", i, size);
+  var fails = [];
+  for (k = 1; k <= n; k++) {
+    if (keep[k - 1].t === "") continue;
+    var r2 = kind === "row" ? i + 1 : k, c2 = kind === "row" ? k : i + 1;
+    try { teSetCell(t, r2, c2, keep[k - 1].t); if (keep[k - 1].f) teFormatCell(t, r2, c2, keep[k - 1].f); }
+    catch (e) { fails.push((kind === "row" ? "R" + r2 + "C" + k : "R" + k + "C" + c2) + ": " + errText(e)); }
+  }
+  if (kind === "row") t.DeleteRow(i, false); else t.DeleteColumn(i, false);
+  return fails;
+}
+// items [{i, size}] (1-based). Returns the old sizes for undo.
+function teResize(id, kind, items) {
+  var t = teTableById(teCurrentDrawing(), id), setter = teSetter(t, kind === "row" ? TE_ROW_SET : TE_COL_SET);
+  var old = [], fails = [], way = setter || "rebuild";
+  teErase(t);
+  for (var j = 0; j < items.length; j++) {
+    var i = items[j].i, size = Number(items[j].size);
+    if (!(size > 0)) { fails.push("#" + i + ": size must be more than 0"); continue; }
+    var was = kind === "row" ? teRowHeight(t, i) : teColWidth(t, i);
+    try {
+      if (setter) t[setter](0, i - 1, size);
+      else fails = fails.concat(teRebuild(t, kind, i, size));
+      old.push({ i: i, size: was });
+    } catch (e) { fails.push("#" + i + ": " + errText(e)); }
+  }
+  var sizes = teSizes(t);
+  return { way: way, old: old, fails: fails, sizes: sizes, repaint: teRedraw(t) };
+}
+
+// Loads a .pro (mapkeys) into the running Creo, so a changed shortcut works without a restart.
+function rpLoadConfig(path) {
+  try { getSession().LoadConfigFile(String(path)); return { ok: true }; }
+  catch (e) { return { ok: false, error: errText(e) }; }
+}
 </script>
 
 <script>
@@ -730,10 +1267,15 @@ const CLOSE_BROWSER = "~ Activate `main_dlg_cur` `EMBED_BROWSER Close`;";
 // Batch: close the drawing window the batch opened, after its files are done.
 const CLOSE_WINDOW = "~ Command `ProCmdWinCloseGroup`;";
 
-const VERSION = "1.5.2";                  // keep equal to the BEGIN line of release_package_mapkey.pro
+const VERSION = "1.14.0";                // keep equal to the BEGIN line of release_package_mapkey.pro
 const QS = new URLSearchParams(location.search);
 const AUTORUN = QS.get("run") === "1";
-const START_VIEW = QS.get("batch") === "1" ? "batch" : QS.get("step") === "1" ? "step" : "single";
+const ALL_VIEWS = ["single", "batch", "step", "tbl"];
+// rpa (?all=1) opens the tab used last time.
+function lastView() { try { const v = localStorage.getItem("rp_last_view"); return ALL_VIEWS.includes(v) ? v : "single"; } catch (e) { return "single"; } }
+const START_VIEW = QS.get("batch") === "1" ? "batch" : QS.get("step") === "1" ? "step" :
+                   QS.get("tbl") === "1" ? "tbl" : QS.get("all") === "1" ? lastView() :
+                   ALL_VIEWS.includes(QS.get("view")) ? QS.get("view") : "single";
 const BATCH_COOLDOWN_MS = 3000;           // idle time between drawings (Creo crashed without it in the old PDF batch)
 const BATCH_ITEM_TIMEOUT_MS = 5 * 60 * 1000;
 const COLLECT_TIMEOUT_MS = 2 * 60 * 1000;
@@ -808,6 +1350,27 @@ function toolFolder() {
   return p.substring(0, p.lastIndexOf("\\"));
 }
 
+// Loads the solids-only STEP profile into Creo once per page (see loadStepProfile). Returns "" when it is in
+// place, else a warning for the STP chip (the export still runs, with whatever profile Creo has).
+const STEP_PROFILE_FILE = "release_package_step.dep_step";
+let stepProfileWarn = null;
+async function ensureStepProfile() {
+  if (stepProfileWarn === "") return "";
+  const dir = toolFolder();
+  let r;
+  try { r = dir ? await withTimeout(CreoJS.loadStepProfile(dir + "\\" + STEP_PROFILE_FILE), 20000, "Loading the STEP profile")
+                : { ok: false, error: "the page isn't opened from its install folder" }; }
+  catch (e) { r = { ok: false, error: e && e.message ? e.message : String(e) }; }
+  const first = stepProfileWarn === null;
+  stepProfileWarn = r.ok ? "" : "⚠ Solids-only STEP profile not loaded (" + r.error + "): the STEP files may include quilts.";
+  if (stepProfileWarn && first) {
+    showMsg("warn", "STEP files may include quilts",
+      "<p>The solids-only STEP profile (" + esc(STEP_PROFILE_FILE) + ") couldn't be loaded: " + esc(r.error) +
+      ".</p><p>The export goes ahead with Creo's current STEP settings. Run INSTALL.cmd again from the Release Package folder to put the profile back.</p>");
+  }
+  return stepProfileWarn;
+}
+
 // Builds:  powershell ... -Command "& ([scriptblock]::Create(<script text>)) -Mode X -Arg 'v' ..."
 // Running the script text as a scriptblock means PowerShell's script execution policy can't block it.
 function psCall(mode, args) {
@@ -825,6 +1388,7 @@ function psCall(mode, args) {
   return "@SYSTEM" + cmd + "\";";
 }
 
+function soloButtons(disabled) { $("startBtn").disabled = disabled; }
 function recentRun(drawing) {
   try {
     const r = JSON.parse(localStorage.getItem("rp_last") || "null");
@@ -909,7 +1473,7 @@ async function chooseFolder(after) {
   setWhere(r.dir);
   if (state.ctx) state.ctx.workingDirectory = r.dir;
   clearMsg();
-  if (S.view !== "single") loadList(VIEWS[S.view], true);
+  if (VIEWS[S.view]) loadList(VIEWS[S.view], true);
   if (after) after();
   return true;
 }
@@ -989,7 +1553,7 @@ function renderInfo() {
 }
 
 async function loadContext() {
-  $("startBtn").disabled = true;
+  soloButtons(true);
   if (!state.ctx) $("iDrawing").textContent = "Connecting to Creo…";
   let ctx;
   try {
@@ -1018,7 +1582,7 @@ async function loadContext() {
   clearMsg();
   renderInfo();
   if (!state.busy) { resetSoloFiles(ctx.models.length > 0); $("sNote").textContent = ""; }
-  $("startBtn").disabled = state.busy;
+  soloButtons(state.busy);
   return true;
 }
 
@@ -1098,7 +1662,7 @@ document.addEventListener("keydown", (e) => {
 // ---------- the single-drawing run ----------
 async function run(keys, rev) {
   state.busy = true;
-  $("startBtn").disabled = true;
+  soloButtons(true);
   const ctx = state.ctx;
   const pkg = packageName(rev);
   const startMs = Date.now();
@@ -1110,11 +1674,12 @@ async function run(keys, rev) {
     let stepFiles = [], stepFails = [];
     if (keys.length) {
       soloChip("STP", "run", "Exporting " + plural(keys.length, "STEP file"));
+      const pw = await ensureStepProfile();
       const r = await CreoJS.exportSteps(keys);
       if (!r.ok) throw new Error(r.error);
       stepFiles = r.results.filter((x) => x.ok);
       stepFails = r.results.filter((x) => !x.ok);
-      const tip = stepFiles.map((x) => "✓ " + x.name + ".STP").concat(stepFails.map((x) => "✗ " + x.name + ": " + x.error)).join("\n");
+      const tip = (pw ? pw + "\n" : "") + stepFiles.map((x) => "✓ " + x.name + ".STP").concat(stepFails.map((x) => "✗ " + x.name + ": " + x.error)).join("\n");
       soloChip("STP", stepFails.length ? (stepFiles.length ? "warn" : "err") : "ok", tip, stepFiles.length);
     }
 
@@ -1147,7 +1712,7 @@ async function run(keys, rev) {
       [{ label: "Try again", primary: true, onClick: () => { state.busy = false; start(); } }]);
   } finally {
     state.busy = false;
-    $("startBtn").disabled = false;
+    soloButtons(false);
   }
 }
 $("startBtn").onclick = start;
@@ -1455,7 +2020,8 @@ async function pumpScan(V) {
         else {
           it.scan = "ok"; it.d = d;
           if (!it.revSrc) { it.rev = d.rev ? d.rev.value : ""; it.revSrc = d.rev ? d.rev.source : ""; }
-          it.keys = d.models.map((m) => m.key);
+          const all = d.models.map((m) => m.key);
+          it.keys = all;
         }
       } catch (e) { it.scan = "err"; it.scanErr = e && e.message ? e.message : String(e); }
       updateRow(V, it);
@@ -1579,10 +2145,11 @@ async function runAction(V, act) {
     }
   }
   V.running = true; V.stop = false; V.tally = null; V.ran = true;
+  const pdfOnly = act === "pdf";
   V.folder = act === "pdf" ? "PDF_" + today() : (act === "step" || act === "model") ? "STEP_" + today() : "";
   list.forEach((it) => {
-    it.res = newRes(act === "pkg" ? ["STP", "PDF", "DXF", "ZIP"] : act === "pdf" ? ["PDF"] : ["STP"]);
-    if (act !== "pdf" && !it.keys.length) it.res.c.STP = { s: "off", t: "No STP files selected for this drawing", n: 0 };
+    it.res = newRes(act === "pkg" ? ["STP", "PDF", "DXF", "ZIP"] : pdfOnly ? ["PDF"] : ["STP"]);
+    if (!pdfOnly && !it.keys.length) it.res.c.STP = { s: "off", t: "No STP files selected for this drawing", n: 0 };
     it.note = ""; it.noteTip = ""; it.busy = false;
   });
   V.selOnly = true;
@@ -1601,7 +2168,7 @@ async function runAction(V, act) {
         it.busy = true; updateRes(V, it); scrollToRow(V, it);
         try {
           if (act === "pkg") await runPkg(V, it);
-          else if (act === "pdf") await runPdf(V, it);
+          else if (pdfOnly) await runPdf(V, it);
           else await runStepOnly(V, it);
         } catch (e) { failItem(V, it, "Failed", e && e.message ? e.message : String(e)); }
         it.busy = false; updateRes(V, it);
@@ -1688,6 +2255,7 @@ async function runPkg(V, it) {
   let stepFiles = [], stepFails = [];
   if (it.keys.length) {
     chip(V, it, "STP", "run", "Exporting " + plural(it.keys.length, "STEP file"));
+    await ensureStepProfile();
     const r = await withTimeout(CreoJS.exportSteps(it.keys, it.d.drawing.fileBase), 300000, "STEP export");
     if (!r.ok) { failItem(V, it, "STEP failed", r.error); return; }
     stepFiles = r.results.filter((x) => x.ok);
@@ -1759,6 +2327,7 @@ async function runStepOnly(V, it) {
   if (!it.keys.length) return;                // shown as "No STP files selected"
   const startMs = Date.now();
   chip(V, it, "STP", "run", "Exporting " + plural(it.keys.length, "STEP file"));
+  await ensureStepProfile();
   const r = await withTimeout(CreoJS.exportSteps(it.keys, it.d.drawing.fileBase), 300000, "STEP export");
   if (!r.ok) { failItem(V, it, "STEP failed", r.error); return; }
   const good = r.results.filter((x) => x.ok), bad = r.results.filter((x) => !x.ok);
@@ -1815,6 +2384,7 @@ async function runModels(V, list) {
     progress(V, n, list.length);
     it.busy = true; chip(V, it, "STP", "run", "Exporting"); scrollToRow(V, it);
     try {
+      await ensureStepProfile();
       const r = await withTimeout(CreoJS.exportStepModel(it.name.toLowerCase(), it.type || ""), 300000, "STEP export");
       if (r.ok) { it.file = r.file; if (!it.type && r.type) it.type = r.type; pending.push(it); }
       else failItem(V, it, /^not found/i.test(r.error || "") ? "Not found" : "Export failed", r.error);
@@ -1852,11 +2422,24 @@ async function checkForUpdate() {
   const st = await readSettings();
   UPD.src = st && st.updateSource ? trimSlash(String(st.updateSource)) : "";
   if (!UPD.src) return null;
+  loadTheme(UPD.src);
   if (window.__rp) delete window.__rp.latest;
   const d = await loadData(UPD.src + "\\release_package_version.js", "latest");
   if (!d || !d.version || verCmp(d.version, VERSION) <= 0) return null;
   UPD.latest = d;
   return d;
+}
+// Seasonal theme (v1.12.0): <update folder>\release_package_theme.css, added after the page's own style so it wins.
+// CSS only. A missing file just fails to load (normal look). Cache-busted, so a swapped file shows on the next open.
+function loadTheme(folder) {
+  try {
+    const old = document.getElementById("rpTheme");
+    if (old) old.remove();
+    const link = document.createElement("link");
+    link.id = "rpTheme"; link.rel = "stylesheet";
+    link.href = fileUrl(folder + "\\release_package_theme.css") + "?t=" + Date.now();
+    document.head.appendChild(link);
+  } catch (e) {}
 }
 function newerChanges(d) { return asArray(d.changes).filter((c) => verCmp(c.version, VERSION) > 0); }
 // resume: what to do after "Later" (the Drawing tab's automatic start waits for the answer).
@@ -1908,7 +2491,7 @@ async function runUpdate() {
       UPD.polling = false;
       box.innerHTML = "<div><b>" + "Updated to " + esc(d.version) + "</b><p class='mut'>" + (restart ? "Restart Creo to load the new mapkeys." : "Reload the page to use it.") + "</p></div>" +
         "<div class='btns'><button type='button' class='primary' id='updReload'>Reload page</button></div>";
-      $("updReload").onclick = () => location.replace(location.pathname + (S.view === "batch" ? "?batch=1" : S.view === "step" ? "?step=1" : ""));
+      $("updReload").onclick = () => location.replace(location.pathname + "?view=" + S.view);
       return;
     }
   }
@@ -1919,6 +2502,804 @@ async function runUpdate() {
 }
 
 // =====================================================================================
+// Table Editor tab (v1.11.0; the v1.10.0 table-editor.html page, ids prefixed te*)
+// =====================================================================================
+const TE = (() => {
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const colName = (n) => { let s = ""; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+const plural = (n, w) => n + " " + w + (n === 1 ? "" : "s");
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+// cells[r-1][c-1] = { t: text in Creo, d: change not written yet, cov: hidden under a merge (locked) }
+const G = { drawing: "", tables: [], id: null, rows: 0, cols: 0, cells: [], a: null, f: null, drag: false, edit: null, undo: [], busy: false,
+            fmts: null, sizes: null, fmtNote: "", dir: null };   // v1.13.0: fmts[r-1][c-1] = text style (null = empty cell), sizes = {rows:[], cols:[]}
+const val = (r, c) => { const x = G.cells[r - 1][c - 1]; return x.d !== undefined ? x.d : x.t; };
+const dirtyCount = () => G.cells.reduce((n, row) => n + row.filter((x) => x.d !== undefined).length, 0);
+const range = () => G.a ? { r1: Math.min(G.a.r, G.f.r), r2: Math.max(G.a.r, G.f.r), c1: Math.min(G.a.c, G.f.c), c2: Math.max(G.a.c, G.f.c) } : null;
+const clampPos = (p) => ({ r: Math.min(Math.max(1, p.r), G.rows), c: Math.min(Math.max(1, p.c), G.cols) });
+const snapshot = () => ({ rows: G.rows, cols: G.cols, texts: G.cells.map((row) => row.map((x) => x.t)) });
+
+// Creo symbols are stored as \u0001<char>\u0002; \u0001^\u0002 is Omega. Shown as the real character (others as ⟦c⟧).
+const SYM = { "^": "Ω" };
+const SYM_BACK = Object.fromEntries(Object.entries(SYM).map(([k, v]) => [v, k]));
+const show = (raw) => String(raw).replace(/\u0001([^\u0002]*)\u0002/g, (m, c) => SYM[c] || "⟦" + c + "⟧");
+const toRaw = (txt) => String(txt).replace(/⟦([^⟧]*)⟧/g, "\u0001$1\u0002").replace(/[Ω]/g, (ch) => "\u0001" + SYM_BACK[ch] + "\u0002");
+
+// Merged cells can't be read through Creo.js, and text written into a covered cell shows on top of the merge.
+// A row whose first cell has text and every other cell is empty is taken as a merged title row: cells 2..n locked.
+function markCovered() {
+  G.cells.forEach((row) => {
+    const title = row.length > 1 && row[0].t !== "" && row.slice(1).every((x) => x.t === "");
+    row.forEach((x, i) => (x.cov = title && i > 0));
+  });
+}
+// v1.13.0: Creo numbers cells from the table's origin corner. G.dir (from teDirection) says whether column 1 is on the
+// right (rtl) and row 1 at the bottom (btt). The grid is drawn in DRAWING order; G.cells and every Creo call keep Creo's
+// numbers. vr / vc turn a Creo row / column into its position on screen and back (each is its own inverse).
+const vr = (r) => (G.dir && G.dir.btt ? G.rows - r + 1 : r);
+const vc = (c) => (G.dir && G.dir.rtl ? G.cols - c + 1 : c);
+const ref = (r, c) => colName(vc(c)) + vr(r);
+const isCov = (r, c) => !!(G.cells[r - 1] && G.cells[r - 1][c - 1] && G.cells[r - 1][c - 1].cov);
+
+// ---------- status + Creo calls ----------
+function say(kind, text) { $("teStatus").className = kind || ""; $("teStatus").textContent = text || ""; }
+function withTimeout(p, ms, what) {
+  return Promise.race([p, new Promise((_, rej) => setTimeout(() => rej(new Error(what + ": no answer from Creo after " + ms / 1000 + " s")), ms))]);
+}
+async function call(name, args, ms) {
+  try { return await withTimeout(CreoJS[name].apply(null, args || []), ms || 30000, name); }
+  catch (e) { const m = e && e.message ? e.message : String(e); console.error(name, m); throw new Error(m); }
+}
+async function connect() {
+  const t0 = Date.now();
+  let last = "";
+  while (Date.now() - t0 < 20000) {
+    if (typeof CreoJS !== "undefined" && CreoJS && CreoJS.ping) {
+      try { await withTimeout(CreoJS.ping(), 3000, "ping"); return true; } catch (e) { last = e.message; }
+    } else last = typeof CreoJS === "undefined" ? "creojs.js did not load" : "Creo.js not ready";
+    await sleep(500);
+  }
+  say("err", "Can't reach Creo (" + last + "). Press the round arrow to try again.");
+  return false;
+}
+function updateButtons() {
+  const open = G.id !== null, idle = !G.busy, has = open && idle && !!G.a, n = dirtyCount();
+  $("tePick").disabled = !idle || !G.tables.length;
+  $("teBPick").disabled = !idle;
+  $("teReload").disabled = !idle;
+  $("teTools").classList.toggle("hidden", !open);
+  $("teWrite").disabled = !open || !idle || !n;
+  $("teWrite").textContent = n ? "Write " + plural(n, "change") : "Write changes";
+  $("teUndo").disabled = !open || !idle || !G.undo.length;
+  $("teUndo").title = G.undo.length ? "Undo " + G.undo[G.undo.length - 1].label + " (Ctrl+Z)" : "Undo (Ctrl+Z)";
+  $("teCopy").disabled = !has;
+  document.querySelectorAll("[data-teop]").forEach((b) => (b.disabled = !has));
+  $("teFmt").classList.toggle("hidden", !open);
+  $("teFmt").querySelectorAll("input, button").forEach((b) => (b.disabled = !has));
+  if (has && !G.sizes) { $("teSRow").disabled = true; $("teSCol").disabled = true; }
+}
+async function guard(fn) {
+  if (G.busy) return;
+  G.busy = true; updateButtons();
+  try { await fn(); } catch (e) { say("err", e.message); }
+  finally { G.busy = false; updateButtons(); }
+}
+
+// ---------- tables ----------
+function tableLabel(t) {
+  const first = show(String(t.first || "").split("\n")[0]).trim() || "(first cell empty)";
+  return "Sheet " + t.sheet + "  ·  " + (first.length > 70 ? first.slice(0, 68) + "…" : first) + "  (" + (t.err ? "?" : t.rows + "×" + t.cols) + ")";
+}
+async function listTables() {
+  const r = await call("teListTables");
+  if (G.drawing && r.drawing !== G.drawing) closeTable();
+  G.drawing = r.drawing;
+  // tables on the current sheet first, then by sheet
+  G.tables = r.tables.slice().sort((a, b) => ((a.sheet === r.currentSheet ? 0 : 1) - (b.sheet === r.currentSheet ? 0 : 1)) || (a.sheet - b.sheet) || (a.index - b.index));
+  const sel = $("tePick");
+  sel.innerHTML = "<option value=''>" + (G.tables.length ? "Choose a table (" + G.tables.length + " on this drawing)…" : "No tables on this drawing") + "</option>" +
+    G.tables.map((t) => "<option value='" + t.id + "'>" + esc(tableLabel(t)) + "</option>").join("");
+  sel.value = G.id !== null ? String(G.id) : "";
+}
+function closeTable() {
+  G.id = null; G.rows = G.cols = 0; G.cells = []; G.a = G.f = null; G.undo = []; G.fmts = null; G.sizes = null;
+  $("teGrid").innerHTML = ""; $("teEmpty").classList.remove("hidden");
+}
+async function openTable(id) {
+  closeTable();
+  G.id = id;
+  $("tePick").value = String(id);
+  await readTable();
+  say("", "");
+  $("teGw").focus();
+}
+async function readTable() {
+  const r = await call("teReadTable", [G.id], 60000);
+  G.rows = r.rows; G.cols = r.cols; G.dir = r.dir || null;
+  G.cells = r.texts.map((row) => row.map((t) => ({ t: t })));
+  markCovered();
+  if (G.a) { G.a = clampPos(G.a); G.f = clampPos(G.f); }
+  G.fmtNote = "";
+  try { G.fmts = (await call("teReadFormats", [G.id], 60000)).fmts; } catch (e) { G.fmts = null; G.fmtNote = "Text formats couldn't be read (" + e.message + ")."; }
+  try { G.sizes = await call("teReadSizes", [G.id], 30000); } catch (e) { G.sizes = null; G.fmtNote += " Row and column sizes couldn't be read (" + e.message + ")."; }
+  renderGrid();
+  if (G.fmtNote) say("warn", G.fmtNote.trim());
+  if (r.errors.length) say("warn", plural(r.errors.length, "cell") + " couldn't be read and show as empty (" + r.errors[0] + ").");
+}
+function confirmDiscard() {
+  if (!dirtyCount()) return true;
+  say("warn", plural(dirtyCount(), "change") + " not written yet. Press Write changes, or Undo them, first.");
+  return false;
+}
+
+$("tePick").addEventListener("change", () => {
+  const v = $("tePick").value;
+  if (!confirmDiscard()) { $("tePick").value = G.id !== null ? String(G.id) : ""; return; }
+  if (!v) { closeTable(); updateButtons(); return; }
+  guard(() => openTable(Number(v)));
+});
+$("teBPick").onclick = () => {
+  if (!confirmDiscard()) return;
+  guard(async () => {
+    say("", "Click a table in the drawing…");
+    const r = await call("tePickTable", [], 120000);
+    if (!r.picked) { say("", ""); return; }
+    await listTables();
+    if (r.id === undefined) { say("err", "That isn't a table of this drawing."); return; }
+    await openTable(r.id);
+  });
+};
+$("teReload").onclick = () => {
+  if (!confirmDiscard()) return;
+  guard(async () => {
+    if (!(await connect())) return;
+    await listTables();
+    if (G.id !== null) {
+      if (!G.tables.some((t) => t.id === G.id)) { closeTable(); say("warn", "That table is no longer on the drawing."); return; }
+      G.undo = G.undo.filter((s) => s.kind !== "local");
+      await readTable();
+    }
+    say("", "");
+  });
+};
+
+// ---------- grid ----------
+// v1.13.0: the grid is drawn to scale. Creo's size units are not documented, so sizes are shown relative to the
+// table's own median row / column / text height: px = base * value / median.
+const median = (a) => { const b = a.filter((x) => x > 0).sort((x, y) => x - y); return b.length ? b[Math.floor(b.length / 2)] : 1; };
+const PX = { col: 110, row: 24, font: 12.5 };
+function scale() {
+  const sz = G.sizes || { rows: [], cols: [] };
+  const hs = []; (G.fmts || []).forEach((row) => row.forEach((f) => { if (f && f.height > 0) hs.push(f.height); }));
+  return { col: PX.col / median(sz.cols), row: PX.row / median(sz.rows), font: PX.font / median(hs) };
+}
+const colPx = (c, k) => (G.sizes && G.sizes.cols[c - 1] > 0 ? Math.max(28, Math.round(G.sizes.cols[c - 1] * k.col)) : PX.col);
+const rowPx = (r, k) => (G.sizes && G.sizes.rows[r - 1] > 0 ? Math.max(18, Math.round(G.sizes.rows[r - 1] * k.row)) : null);
+const HJ_CSS = { H_JUSTIFY_LEFT: "left", H_JUSTIFY_CENTER: "center", H_JUSTIFY_RIGHT: "right" };
+const VJ_CSS = { V_JUSTIFY_TOP: "top", V_JUSTIFY_MIDDLE: "middle", V_JUSTIFY_BOTTOM: "bottom" };
+function cellCss(r, c, k) {
+  const f = G.fmts && G.fmts[r - 1] && G.fmts[r - 1][c - 1];
+  if (!f) return "";
+  let css = "";
+  if (f.height > 0) css += "font-size:" + Math.min(40, Math.max(8, f.height * k.font)).toFixed(1) + "px;";
+  if (f.font && !/^(font|isofont|filled|leroy|cal_grek)$/i.test(f.font)) css += "font-family:'" + String(f.font).replace(/['"\\<>]/g, "") + "',var(--mono);";
+  if (f.width > 0 && Math.abs(f.width - 1) > 0.01) css += "letter-spacing:" + ((f.width - 1) * 0.5).toFixed(2) + "em;";
+  if (f.slant) css += "font-style:italic;";
+  if (f.thick > 0) css += "font-weight:700;";
+  if (f.underline) css += "text-decoration:underline;";
+  if (HJ_CSS[f.hj]) css += "text-align:" + HJ_CSS[f.hj] + ";";
+  if (VJ_CSS[f.vj]) css += "vertical-align:" + VJ_CSS[f.vj] + ";";
+  return css;
+}
+function renderGrid() {
+  $("teEmpty").classList.add("hidden");
+  const k = scale();
+  let h = "<colgroup><col class='rhc'>";
+  let total = 40;
+  for (let v = 1; v <= G.cols; v++) { const w = colPx(vc(v), k); total += w; h += "<col style='width:" + w + "px'>"; }
+  h += "</colgroup><thead><tr><th class='rh' data-all='1' title='Select all'></th>";
+  for (let v = 1; v <= G.cols; v++) { const c = vc(v); h += "<th data-col='" + c + "'>" + colName(v) + (G.sizes ? "<span class='rz' data-rzc='" + c + "' title='Drag to change the column width'></span>" : "") + "</th>"; }
+  h += "</tr></thead><tbody>";
+  for (let vrow = 1; vrow <= G.rows; vrow++) {
+    const r = vr(vrow), rp = rowPx(r, k);
+    h += "<tr" + (rp ? " style='height:" + rp + "px'" : "") + "><th class='rh' data-row='" + r + "'>" + vrow + (G.sizes ? "<span class='rz' data-rzr='" + r + "' title='Drag to change the row height'></span>" : "") + "</th>";
+    for (let v = 1; v <= G.cols; v++) {
+      const c = vc(v), x = G.cells[r - 1][c - 1], cls = ((x.d !== undefined ? "dirty " : "") + (x.cov ? "cov" : "")).trim();
+      if (x.cov) continue;                                     // v1.13.0: a merged title spans its row, like in Creo
+      const span = c === 1 && G.cols > 1 && G.cells[r - 1][1].cov ? G.cols : 0;
+      const css = cellCss(r, c, k);
+      h += "<td data-r='" + r + "' data-c='" + c + "'" + (cls ? " class='" + cls + "'" : "") + (span ? " colspan='" + span + "'" : "") + (css ? " style=\"" + css + "\"" : "") + "" + ">" + esc(show(val(r, c))) + "</td>";
+    }
+    h += "</tr>";
+  }
+  $("teGrid").innerHTML = h + "</tbody>";
+  $("teGrid").style.width = total + "px";
+  paintSel();
+}
+const td = (r, c) => $("teGrid").querySelector("td[data-r='" + r + "'][data-c='" + c + "']");
+function paintSel() {
+  const g = range(), one = g && g.r1 === g.r2 && g.c1 === g.c2;
+  $("teGrid").querySelectorAll("td").forEach((x) => {
+    const r = +x.dataset.r, c = +x.dataset.c;
+    x.classList.toggle("in", !!g && !one && r >= g.r1 && r <= g.r2 && c >= g.c1 && c <= g.c2);
+    x.classList.toggle("cur", !!G.f && G.f.r === r && G.f.c === c);
+  });
+  $("teGrid").querySelectorAll("th[data-row]").forEach((x) => x.classList.toggle("hl", !!g && +x.dataset.row >= g.r1 && +x.dataset.row <= g.r2));
+  $("teGrid").querySelectorAll("th[data-col]").forEach((x) => x.classList.toggle("hl", !!g && +x.dataset.col >= g.c1 && +x.dataset.col <= g.c2));
+  $("teRef").textContent = g ? (one ? ref(g.r1, g.c1) : colName(Math.min(vc(g.c1), vc(g.c2))) + Math.min(vr(g.r1), vr(g.r2)) + ":" + colName(Math.max(vc(g.c1), vc(g.c2))) + Math.max(vr(g.r1), vr(g.r2))) : "";
+  updateButtons();
+  showFmt();
+}
+function setDisplay(r, c) {
+  const x = td(r, c);
+  if (!x) return;
+  x.textContent = show(val(r, c));
+  x.classList.toggle("dirty", G.cells[r - 1][c - 1].d !== undefined);
+}
+
+// changes [{r, c, v}] -> pending (yellow) values, one undo step. Locked cells are skipped.
+function applyLocal(changes, label) {
+  const step = { kind: "local", label: label, prev: [] };
+  let locked = 0;
+  changes.forEach(({ r, c, v }) => {
+    const x = G.cells[r - 1][c - 1];
+    if (x.cov) { if (v !== "") locked++; return; }
+    const next = v === x.t ? undefined : v;
+    if (next === x.d) return;
+    step.prev.push({ r, c, d: x.d });
+    if (next === undefined) delete x.d; else x.d = next;
+    setDisplay(r, c);
+  });
+  if (step.prev.length) G.undo.push(step);
+  if (locked) say("warn", plural(locked, "cell") + " skipped: part of a merged title. Type in column A instead.");
+  else if (step.prev.length) say("", dirtyCount() ? plural(dirtyCount(), "change") + " not written yet." : "");
+  updateButtons();
+  return step.prev.length;
+}
+
+// ---------- selecting ----------
+$("teGrid").addEventListener("mousedown", (e) => {
+  if (e.target.closest(".rz")) { startResize(e); return; }
+  if (G.edit && e.target.closest("td.edit")) return;
+  const cell = e.target.closest("td[data-r]"), rh = e.target.closest("th[data-row]"), ch = e.target.closest("th[data-col]"), all = e.target.closest("th[data-all]");
+  if (!cell && !rh && !ch && !all) return;
+  e.preventDefault();
+  commitEdit();
+  $("teGw").focus();
+  if (all) { G.a = { r: 1, c: 1 }; G.f = { r: G.rows, c: G.cols }; paintSel(); return; }
+  if (cell) {
+    const p = { r: +cell.dataset.r, c: +cell.dataset.c };
+    if (e.shiftKey && G.a) G.f = p; else { G.a = p; G.f = p; }
+    G.drag = "cell";
+  } else if (rh) {
+    const r = +rh.dataset.row;
+    if (e.shiftKey && G.a) { G.a = { r: G.a.r, c: 1 }; G.f = { r: r, c: G.cols }; } else { G.a = { r: r, c: 1 }; G.f = { r: r, c: G.cols }; }
+    G.drag = "row";
+  } else {
+    const c = +ch.dataset.col;
+    if (e.shiftKey && G.a) { G.a = { r: 1, c: G.a.c }; G.f = { r: G.rows, c: c }; } else { G.a = { r: 1, c: c }; G.f = { r: G.rows, c: c }; }
+    G.drag = "col";
+  }
+  paintSel();
+});
+$("teGrid").addEventListener("mouseover", (e) => {
+  if (!G.drag) return;
+  const cell = e.target.closest("td[data-r]"), rh = e.target.closest("th[data-row]"), ch = e.target.closest("th[data-col]");
+  if (G.drag === "cell" && cell) G.f = { r: +cell.dataset.r, c: +cell.dataset.c };
+  else if (G.drag === "row" && (rh || cell)) G.f = { r: +(rh ? rh.dataset.row : cell.dataset.r), c: G.cols };
+  else if (G.drag === "col" && (ch || cell)) G.f = { r: G.rows, c: +(ch ? ch.dataset.col : cell.dataset.c) };
+  else return;
+  paintSel();
+});
+document.addEventListener("mouseup", () => (G.drag = false));
+$("teGrid").addEventListener("dblclick", (e) => { const cell = e.target.closest("td[data-r]"); if (cell) startEdit(+cell.dataset.r, +cell.dataset.c, null); });
+
+// ---------- editing a cell ----------
+function caretEnd(el) { const rg = document.createRange(); rg.selectNodeContents(el); rg.collapse(false); const s = getSelection(); s.removeAllRanges(); s.addRange(rg); }
+function startEdit(r, c, firstChar) {
+  if (G.busy) return;
+  commitEdit();
+  const x = td(r, c);
+  if (!x) return;
+  G.a = { r, c }; G.f = { r, c }; paintSel();
+  if (isCov(r, c)) { say("warn", ref(r, c) + " is part of a merged title. Type in " + ref(r, 1) + " instead."); return; }
+  G.edit = { r, c };
+  x.classList.add("edit");
+  x.setAttribute("contenteditable", "plaintext-only");
+  if (x.contentEditable !== "plaintext-only") x.setAttribute("contenteditable", "true");
+  x.textContent = firstChar !== null ? firstChar : show(val(r, c));
+  x.focus();
+  caretEnd(x);
+}
+function commitEdit(cancel) {
+  if (!G.edit) return;
+  const { r, c } = G.edit, x = td(r, c);
+  G.edit = null;
+  if (!x) return;
+  const v = toRaw(x.innerText.replace(/\r/g, "").replace(/\n$/, ""));
+  x.removeAttribute("contenteditable");
+  x.classList.remove("edit");
+  if (cancel || !applyLocal([{ r, c, v }], "edit")) setDisplay(r, c);
+  $("teGw").focus();
+}
+$("teGrid").addEventListener("keydown", (e) => {
+  if (!G.edit) return;
+  e.stopPropagation();
+  if (e.key === "Enter" && e.altKey) { e.preventDefault(); document.execCommand("insertText", false, "\n"); return; }
+  if (e.key === "Enter" || e.key === "Tab") {
+    e.preventDefault();
+    commitEdit();
+    if (e.key === "Tab") move(0, e.shiftKey ? -1 : 1, false); else move(e.shiftKey ? -1 : 1, 0, false);
+  } else if (e.key === "Escape") { e.preventDefault(); commitEdit(true); }
+});
+$("teGrid").addEventListener("focusout", (e) => { if (G.edit && e.target.classList && e.target.classList.contains("edit")) commitEdit(); });
+
+// ---------- keyboard ----------
+function move(dr, dc, extend) {
+  if (!G.a) { G.a = G.f = { r: 1, c: 1 }; paintSel(); return; }
+  if (G.dir && G.dir.btt) dr = -dr;
+  if (G.dir && G.dir.rtl) dc = -dc;
+  const p = clampPos({ r: G.f.r + dr, c: G.f.c + dc });
+  if (extend) G.f = p; else { G.a = p; G.f = p; }
+  paintSel();
+  const x = td(p.r, p.c); if (x) x.scrollIntoView({ block: "nearest", inline: "nearest" });
+}
+$("teGw").addEventListener("keydown", (e) => {
+  if (G.edit || G.id === null || G.busy) return;
+  const k = e.key, ctrl = e.ctrlKey || e.metaKey;
+  const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  if (arrows[k]) { e.preventDefault(); move(arrows[k][0], arrows[k][1], e.shiftKey); return; }
+  if (ctrl && (k === "z" || k === "Z")) { e.preventDefault(); guard(undo); return; }
+  if (ctrl && (k === "a" || k === "A")) { e.preventDefault(); G.a = { r: 1, c: 1 }; G.f = { r: G.rows, c: G.cols }; paintSel(); return; }
+  if (ctrl && (k === "s" || k === "S")) { e.preventDefault(); if (dirtyCount()) guard(writeChanges); return; }
+  if (!G.a) return;
+  if (k === "Enter") { e.preventDefault(); move(e.shiftKey ? -1 : 1, 0, false); return; }
+  if (k === "Tab") { e.preventDefault(); move(0, e.shiftKey ? -1 : 1, false); return; }
+  if (k === "F2") { e.preventDefault(); startEdit(G.f.r, G.f.c, null); return; }
+  if (k === "Delete" || k === "Backspace") {
+    e.preventDefault();
+    const g = range(), ch = [];
+    for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) ch.push({ r, c, v: "" });
+    applyLocal(ch, "clear");
+    return;
+  }
+  if (k.length === 1 && !ctrl && !e.altKey) { e.preventDefault(); startEdit(G.f.r, G.f.c, k); }
+});
+
+// ---------- clipboard, in Excel's format ----------
+function toTSV(g) {
+  const q = (s) => /[\t\n"]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  const lines = [];
+  const R = [], C = [];
+  for (let r = g.r1; r <= g.r2; r++) R.push(r);
+  for (let c = g.c1; c <= g.c2; c++) C.push(c);
+  R.sort((a, b) => vr(a) - vr(b)); C.sort((a, b) => vc(a) - vc(b));
+  R.forEach((r) => { lines.push(C.map((c) => q(show(val(r, c)))).join("\t")); });
+  return lines.join("\r\n") + "\r\n";
+}
+function parseTSV(text) {
+  text = String(text).replace(/\r\n?/g, "\n");
+  const rows = [];
+  let row = [], cell = "", i = 0, quoted = false, start = true;
+  while (i < text.length) {
+    const ch = text[i];
+    if (quoted) {
+      if (ch === '"' && text[i + 1] === '"') { cell += '"'; i += 2; continue; }
+      if (ch === '"') { quoted = false; i++; continue; }
+      cell += ch; i++; continue;
+    }
+    if (start && ch === '"') { quoted = true; start = false; i++; continue; }
+    start = false;
+    if (ch === "\t") { row.push(cell); cell = ""; start = true; i++; continue; }
+    if (ch === "\n") { row.push(cell); rows.push(row); row = []; cell = ""; start = true; i++; continue; }
+    cell += ch; i++;
+  }
+  if (cell !== "" || row.length) { row.push(cell); rows.push(row); }
+  return rows;
+}
+let copyFromButton = false;
+document.addEventListener("copy", (e) => {
+  if (S.view !== "tbl") return;
+  if (G.edit || !G.a || (!copyFromButton && document.activeElement !== $("teGw"))) return;
+  copyFromButton = false;
+  e.preventDefault();
+  const g = range();
+  e.clipboardData.setData("text/plain", toTSV(g));
+  say("", "Copied " + $("teRef").textContent + ".");
+});
+$("teCopy").onclick = () => { $("teGw").focus(); copyFromButton = true; document.execCommand("copy"); copyFromButton = false; };
+document.addEventListener("paste", (e) => {
+  if (S.view !== "tbl") return;
+  if (G.edit || !G.a || G.busy || document.activeElement !== $("teGw")) return;
+  e.preventDefault();
+  const data = parseTSV((e.clipboardData || window.clipboardData).getData("text"));
+  if (!data.length) return;
+  const g = range(), ch = [];
+  let outside = 0;
+  if (data.length === 1 && data[0].length === 1) {                        // one value fills the selection, like Excel
+    for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) ch.push({ r, c, v: toRaw(data[0][0]) });
+  } else {
+    const top = Math.min(vr(g.r1), vr(g.r2)), left = Math.min(vc(g.c1), vc(g.c2));   // on screen
+    data.forEach((vals, i) => vals.forEach((v, j) => {
+      const sr = top + i, sc = left + j;
+      if (sr > G.rows || sc > G.cols) { outside++; return; }
+      ch.push({ r: vr(sr), c: vc(sc), v: toRaw(v) });
+    }));
+    const lastR = Math.min(G.rows, top + data.length - 1), lastC = Math.min(G.cols, left + Math.max(...data.map((x) => x.length)) - 1);
+    G.a = { r: vr(top), c: vc(left) };
+    G.f = { r: vr(lastR), c: vc(lastC) };
+    paintSel();
+  }
+  applyLocal(ch, "paste");
+  if (outside) say("warn", plural(outside, "cell") + " didn't fit in the table and were left out. Add rows or columns first.");
+});
+
+// ---------- Creo changes ----------
+async function writeChanges() {
+  commitEdit();
+  const edits = [];
+  G.cells.forEach((row, r) => row.forEach((x, c) => { if (x.d !== undefined) edits.push({ r: r + 1, c: c + 1, text: x.d }); }));
+  if (!edits.length) return;
+  const snap = snapshot();
+  const r = await call("teWriteCells", [G.id, edits], 60000);
+  G.undo = G.undo.filter((s) => s.kind !== "local");          // in Creo now; undoing the write covers them
+  if (r.done) G.undo.push({ kind: "creo", label: "write", inverse: [], snap: snap });
+  await readTable();
+  if (r.fails.length) say("err", plural(r.fails.length, "cell") + " not written: " + r.fails.slice(0, 3).map((f) => ref(f.r, f.c) + " (" + f.e + ")").join(", "));
+  else say("ok", "Wrote " + plural(r.done, "cell") + " to Creo.");
+}
+
+const OP_DONE = { rowAbove: "Row added", rowBelow: "Row added", dupRows: "Duplicated", delRows: "Deleted", colLeft: "Column added", colRight: "Column added", dupCols: "Duplicated", delCols: "Deleted" };
+async function doOp(op) {
+  commitEdit();
+  // Above / Below and Left / Right are meant on screen; Creo inserts by its own numbers
+  if (G.dir && G.dir.btt) op = { rowAbove: "rowBelow", rowBelow: "rowAbove" }[op] || op;
+  if (G.dir && G.dir.rtl) op = { colLeft: "colRight", colRight: "colLeft" }[op] || op;
+  if (dirtyCount()) { say("warn", "Write or undo your " + plural(dirtyCount(), "change") + " first."); return; }
+  const g = range(), snap = snapshot();
+  if ((op === "delRows" && g.r2 - g.r1 + 1 >= G.rows) || (op === "delCols" && g.c2 - g.c1 + 1 >= G.cols)) { say("warn", "A table needs at least one row and one column."); return; }
+  const r = await call("teTableOp", [G.id, op, g.r1, g.r2, g.c1, g.c2], 60000);
+  G.undo.push({ kind: "creo", label: OP_DONE[op].toLowerCase(), inverse: r.inverse, snap: snap });
+  const nr = g.r2 - g.r1 + 1, nc = g.c2 - g.c1 + 1;
+  if (op === "rowAbove") { G.a = { r: g.r1, c: 1 }; G.f = { r: g.r1, c: r.after.cols }; }
+  else if (op === "rowBelow") { G.a = { r: g.r2 + 1, c: 1 }; G.f = { r: g.r2 + 1, c: r.after.cols }; }
+  else if (op === "dupRows") { G.a = { r: g.r2 + 1, c: 1 }; G.f = { r: g.r2 + nr, c: r.after.cols }; }
+  else if (op === "colLeft") { G.a = { r: 1, c: g.c1 }; G.f = { r: r.after.rows, c: g.c1 }; }
+  else if (op === "colRight") { G.a = { r: 1, c: g.c2 + 1 }; G.f = { r: r.after.rows, c: g.c2 + 1 }; }
+  else if (op === "dupCols") { G.a = { r: 1, c: g.c2 + 1 }; G.f = { r: r.after.rows, c: g.c2 + nc }; }
+  else { G.a = { r: g.r1, c: g.c1 }; G.f = G.a; }
+  await readTable();
+  await listTables();
+  if (r.fails.length) say("err", OP_DONE[op] + ", but " + plural(r.fails.length, "cell") + " weren't copied: " + r.fails[0]);
+  else say("ok", OP_DONE[op] + ".");
+}
+
+// ---------- text format + row/column size (v1.13.0) ----------
+const FMT_IN = { teFFont: "font", teFHeight: "height", teFWidth: "width", teFSlant: "slant", teFThick: "thick" };
+const FMT_NAMES = { font: "font", height: "height", width: "width factor", slant: "slant", thick: "thickness", underline: "underline", hj: "horizontal alignment", vj: "vertical alignment" };
+const num3 = (v) => (Math.round(v * 1000) / 1000).toString();
+function selCells() { const g = range(), out = []; if (!g) return out; for (let r = g.r1; r <= g.r2; r++) for (let c = g.c1; c <= g.c2; c++) if (!isCov(r, c)) out.push({ r, c }); return out; }
+// one value if every formatted cell in the selection agrees, "" if mixed or unknown
+function common(key) {
+  let v; let mixed = false;
+  selCells().forEach(({ r, c }) => {
+    const f = G.fmts && G.fmts[r - 1] && G.fmts[r - 1][c - 1];
+    if (!f || f[key] === undefined) return;
+    if (v === undefined) v = f[key]; else if (v !== f[key]) mixed = true;
+  });
+  return mixed ? undefined : v;
+}
+function sameSize(list, a, b) { if (!list) return ""; const v = list[a - 1]; for (let i = a; i <= b; i++) if (Math.abs(list[i - 1] - v) > 1e-9) return ""; return v > 0 ? num3(v) : ""; }
+function showFmt() {
+  const g = range(), active = document.activeElement;
+  Object.keys(FMT_IN).forEach((id) => {
+    if (active === $(id)) return;
+    const v = g ? common(FMT_IN[id]) : undefined;
+    $(id).value = v === undefined ? "" : typeof v === "number" ? num3(v) : v;
+    $(id).placeholder = g && v === undefined ? "–" : "";
+  });
+  const u = g ? common("underline") : undefined, hj = g ? common("hj") : undefined, vj = g ? common("vj") : undefined;
+  $("teFU").classList.toggle("on", u === true);
+  $("teFH").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.hj === hj));
+  $("teFV").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.vj === vj));
+  if (active !== $("teSRow")) $("teSRow").value = g && G.sizes ? sameSize(G.sizes.rows, g.r1, g.r2) : "";
+  if (active !== $("teSCol")) $("teSCol").value = g && G.sizes ? sameSize(G.sizes.cols, g.c1, g.c2) : "";
+}
+
+// fmt (only the keys to change) -> every selected cell in Creo, one undo step
+async function applyFmt(fmt) {
+  commitEdit();
+  if (dirtyCount()) { say("warn", "Write or undo your " + plural(dirtyCount(), "change") + " first."); showFmt(); return; }
+  const cells = selCells().filter(({ r, c }) => val(r, c) !== "");
+  if (!cells.length) { say("warn", "Nothing to format: Creo keeps the style with a cell's text, and these cells are empty."); showFmt(); return; }
+  const r = await call("teFormatCells", [G.id, cells.map((x) => ({ r: x.r, c: x.c, fmt: fmt }))], 60000);
+  if (r.before.length) G.undo.push({ kind: "fmt", label: "format", before: r.before });
+  await readTable();
+  const missed = Object.keys(r.missed || {});
+  if (r.fails.length) say("err", plural(r.fails.length, "cell") + " not formatted: " + r.fails.slice(0, 2).map((f) => ref(f.r, f.c) + " (" + f.e + ")").join(", "));
+  else if (missed.length) say("warn", "Creo didn't keep the " + missed.map((m) => FMT_NAMES[m] || m).join(", ") + " on " + plural(Math.max(...missed.map((m) => r.missed[m])), "cell") + ". Use Table > Text Style in Creo for that one.");
+  else say("ok", "Formatted " + plural(r.done, "cell") + (r.empty ? " (" + plural(r.empty, "empty cell") + " skipped)" : "") + ".");
+}
+function parseNum(id, min) {
+  const v = Number(String($(id).value).replace(",", "."));
+  if (!isFinite(v) || v < min) { say("warn", "Enter a number" + (min > 0 ? " above 0" : "") + "."); showFmt(); return null; }
+  return v;
+}
+Object.keys(FMT_IN).forEach((id) => {
+  const key = FMT_IN[id];
+  const go = () => {
+    const raw = $(id).value.trim();
+    if (raw === "") { showFmt(); return; }
+    let v;
+    if (key === "font") v = raw;
+    else { v = parseNum(id, key === "slant" || key === "thick" ? (key === "slant" ? -89 : 0) : 0.0001); if (v === null) return; }
+    if (common(key) === v) return;
+    guard(() => applyFmt({ [key]: v }));
+  };
+  $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); go(); $("teGw").focus(); } else if (e.key === "Escape") { $(id).blur(); showFmt(); $("teGw").focus(); } });
+  $(id).addEventListener("change", go);
+});
+$("teFU").onclick = () => guard(() => applyFmt({ underline: common("underline") !== true }));
+$("teFH").querySelectorAll("button").forEach((b) => (b.onclick = () => guard(() => applyFmt({ hj: b.dataset.hj }))));
+$("teFV").querySelectorAll("button").forEach((b) => (b.onclick = () => guard(() => applyFmt({ vj: b.dataset.vj }))));
+
+// sizes: kind "row" | "col", items [{i, size}]
+async function applySize(kind, items) {
+  commitEdit();
+  if (dirtyCount()) { say("warn", "Write or undo your " + plural(dirtyCount(), "change") + " first."); showFmt(); return; }
+  const r = await call("teResize", [G.id, kind, items], 120000);
+  if (r.old.length) G.undo.push({ kind: "size", label: kind === "row" ? "row height" : "column width", what: kind, old: r.old });
+  await readTable();
+  const what = kind === "row" ? plural(r.old.length, "row") : plural(r.old.length, "column");
+  if (r.fails.length) say("err", "Resized " + what + ", with problems: " + r.fails.slice(0, 2).join(" | "));
+  else say("ok", "Resized " + what + (r.way === "rebuild" ? " (Creo has no resize call, so each one was rebuilt at the new size; merged cells in it come apart)." : "."));
+}
+function sizeTargets(kind, idx) {
+  const g = range();
+  const inSel = g && (kind === "row" ? idx >= g.r1 && idx <= g.r2 && g.c1 === 1 && g.c2 === G.cols : idx >= g.c1 && idx <= g.c2 && g.r1 === 1 && g.r2 === G.rows);
+  const a = inSel ? (kind === "row" ? g.r1 : g.c1) : idx, b = inSel ? (kind === "row" ? g.r2 : g.c2) : idx, out = [];
+  for (let i = a; i <= b; i++) out.push(i);
+  return out;
+}
+function lockedRows(list) { return list.filter((r) => G.cells[r - 1] && G.cells[r - 1].some((x) => x.cov)); }
+function sizeFromBox(kind) {
+  const id = kind === "row" ? "teSRow" : "teSCol", g = range();
+  if (!g || !G.sizes || $(id).value.trim() === "") { showFmt(); return; }
+  const v = parseNum(id, 0.0001); if (v === null) return;
+  const list = []; for (let i = kind === "row" ? g.r1 : g.c1; i <= (kind === "row" ? g.r2 : g.c2); i++) list.push(i);
+  const cur = G.sizes[kind === "row" ? "rows" : "cols"];
+  const todo = list.filter((i) => Math.abs(cur[i - 1] - v) > 1e-6);
+  if (!todo.length) return;
+  if (kind === "row" && lockedRows(todo).length && !G.sizes.rowSetter) { say("warn", "Row " + lockedRows(todo)[0] + " is a merged title; resizing it would split the merge. Change it in Creo."); showFmt(); return; }
+  guard(() => applySize(kind, todo.map((i) => ({ i, size: v }))));
+}
+["row", "col"].forEach((kind) => {
+  const id = kind === "row" ? "teSRow" : "teSCol";
+  $(id).addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); sizeFromBox(kind); $("teGw").focus(); } else if (e.key === "Escape") { $(id).blur(); showFmt(); $("teGw").focus(); } });
+  $(id).addEventListener("change", () => sizeFromBox(kind));
+});
+
+// drag a header edge, like Excel: the guide line follows the mouse, Creo is changed on release
+function startResize(e) {
+  e.preventDefault(); e.stopPropagation();
+  if (G.busy || !G.sizes) return;
+  commitEdit();
+  const h = e.target, kind = h.dataset.rzc ? "col" : "row", idx = +(h.dataset.rzc || h.dataset.rzr);
+  const k = scale(), per = kind === "col" ? k.col : k.row;
+  const cell = h.parentElement, box = cell.getBoundingClientRect(), gw = $("teGw").getBoundingClientRect();
+  const start = kind === "col" ? e.clientX : e.clientY, startPx = kind === "col" ? box.width : box.height;
+  const guide = document.createElement("div"), tip = document.createElement("div");
+  guide.className = "te-guide"; tip.className = "te-tip";
+  document.body.append(guide, tip);
+  h.classList.add("on");
+  const was = G.sizes[kind === "col" ? "cols" : "rows"][idx - 1] || 1;
+  let size = was;
+  const place = (ev) => {
+    const d = (kind === "col" ? ev.clientX : ev.clientY) - start, px = Math.max(kind === "col" ? 16 : 10, startPx + d);
+    size = Math.max(was * 0.1, was + (px - startPx) / per);       // by how far the edge moved (a row may draw taller than its size to fit text)
+    if (kind === "col") Object.assign(guide.style, { left: (box.left + px) + "px", top: gw.top + "px", width: "2px", height: gw.height + "px" });
+    else Object.assign(guide.style, { top: (box.top + px) + "px", left: gw.left + "px", height: "2px", width: gw.width + "px" });
+    tip.textContent = (kind === "col" ? "Width " : "Height ") + num3(size);
+    Object.assign(tip.style, { left: (ev.clientX + 12) + "px", top: (ev.clientY + 12) + "px" });
+  };
+  place(e);
+  const up = (ev) => {
+    document.removeEventListener("mousemove", place); document.removeEventListener("mouseup", up);
+    guide.remove(); tip.remove(); h.classList.remove("on");
+    const moved = Math.abs((kind === "col" ? ev.clientX : ev.clientY) - start);
+    if (moved < 3) return;
+    const list = sizeTargets(kind, idx);
+    if (kind === "row" && lockedRows(list).length && !G.sizes.rowSetter) { say("warn", "Row " + lockedRows(list)[0] + " is a merged title; resizing it would split the merge. Change it in Creo."); return; }
+    guard(() => applySize(kind, list.map((i) => ({ i, size: Math.round(size * 1000) / 1000 }))));
+  };
+  document.addEventListener("mousemove", place); document.addEventListener("mouseup", up);
+}
+
+async function undo() {
+  commitEdit();
+  const step = G.undo.pop();
+  if (!step) return;
+  if (step.kind === "local") {
+    step.prev.forEach(({ r, c, d }) => { const x = G.cells[r - 1] && G.cells[r - 1][c - 1]; if (!x) return; if (d === undefined) delete x.d; else x.d = d; setDisplay(r, c); });
+    say("", "Undone.");
+    updateButtons();
+    return;
+  }
+  if (step.kind === "fmt") {
+    let r;
+    try { r = await call("teFormatCells", [G.id, step.before], 60000); } catch (e) { G.undo.push(step); throw e; }
+    await readTable();
+    say(r.fails.length ? "err" : "ok", r.fails.length ? "Format undone, but " + plural(r.fails.length, "cell") + " couldn't be put back." : "Format undone in Creo.");
+    return;
+  }
+  if (step.kind === "size") {
+    let r;
+    try { r = await call("teResize", [G.id, step.what, step.old], 120000); } catch (e) { G.undo.push(step); throw e; }
+    await readTable();
+    say(r.fails.length ? "err" : "ok", r.fails.length ? "Size undone, with problems: " + r.fails[0] : "Size undone in Creo.");
+    return;
+  }
+  let r;
+  try { r = await call("teRestoreTable", [G.id, step.inverse, step.snap], 60000); }
+  catch (e) { G.undo.push(step); throw e; }
+  await readTable();
+  if (step.inverse.length) await listTables();
+  if (r.fails.length) say("err", "Undone, but " + plural(r.fails.length, "cell") + " couldn't be put back: " + r.fails[0]);
+  else say("ok", "Undone in Creo.");
+}
+
+document.querySelectorAll("[data-teop]").forEach((b) => (b.onclick = () => guard(() => doOp(b.dataset.teop))));
+$("teWrite").onclick = () => guard(writeChanges);
+$("teUndo").onclick = () => guard(undo);
+
+// Entering the tab: (re)reads the drawing's table list; an open table stays open unless the drawing changed.
+async function enter() {
+  if (G.busy || dirtyCount()) return;
+  await guard(async () => {
+    if (!(await connect())) { $("tePick").innerHTML = "<option>Not connected</option>"; return; }
+    try { await listTables(); }
+    catch (e) { $("tePick").innerHTML = "<option>No drawing</option>"; G.tables = []; throw new Error(/not a drawing|No model/i.test(e.message) ? "Make a drawing the active window, then press the round arrow." : e.message); }
+    if (G.id !== null) { if (G.tables.some((t) => t.id === G.id)) await readTable(); else closeTable(); }
+  });
+}
+return { enter: enter, dirty: dirtyCount };
+})();
+
+// =====================================================================================
+// Shortcuts (v1.11.0): every tab has a mapkey; the bar under the tabs shows it and lets the user change it.
+// install.ps1 -KeysOnly (next to this page) renames the mapkeys in the managed config.pro block, keeps the choice in
+// %LOCALAPPDATA%\ReleasePackage\keys.json (updates keep it), and writes release_package_keys.js (read here) and
+// release_package_keys.pro, which "Load now" loads into the running Creo.
+// =====================================================================================
+const KEY_TABS = { single: "Drawing", batch: "Batch", step: "STEP files", tbl: "Table Editor", all: "Release Package (All)" };
+const KEY_DEFAULTS = { single: "rpk", batch: "rpb", step: "rps", tbl: "rpt", all: "rpa" };
+const KEY_FIXED = ["rpp", "rpx"];          // the PDF / DXF export mapkeys keep their names
+const KEYS = { cur: Object.assign({}, KEY_DEFAULTS), edit: null, busy: false, dir: undefined, cfg: "", live: "" };
+const SVG_PEN = "<svg viewBox='0 0 16 16' aria-hidden='true'><path d='M10.8 2.7l2.5 2.5-7.6 7.6-3.1.6.6-3.1z'/></svg>";
+const SVG_X = "<svg viewBox='0 0 16 16' aria-hidden='true'><path d='M4 4l8 8M12 4l-8 8'/></svg>";
+
+async function keysDir() {
+  if (KEYS.dir === undefined) {
+    const st = await readSettings().catch(() => null);
+    KEYS.dir = st && st.dataDir ? trimSlash(String(st.dataDir)) : "";
+  }
+  return KEYS.dir;
+}
+async function loadKeys() {
+  const dir = await keysDir();
+  if (dir) {
+    if (window.__rp) delete window.__rp.keys;
+    const k = await loadData(dir + "\\release_package_keys.js", "keys");
+    if (k && k.keys) {
+      Object.keys(KEY_DEFAULTS).forEach((t) => { if (k.keys[t]) KEYS.cur[t] = String(k.keys[t]); });
+      KEYS.cfg = k.configPro || ""; KEYS.live = k.liveFile || "";
+    }
+  }
+  renderKeys();
+}
+function keyChip(t) {
+  const label = t === "all" ? "All tabs" : "Shortcut";
+  if (KEYS.edit === t) {
+    return "<span class='key'><span>" + label + "</span><input id='keyIn' value='" + esc(KEYS.cur[t]) + "' maxlength='8' spellcheck='false' autocomplete='off' aria-label='New shortcut for " + esc(KEY_TABS[t]) + "'>" +
+      "<button class='primary' id='keySave' type='button'" + (KEYS.busy ? " disabled" : "") + ">" + (KEYS.busy ? "Saving&hellip;" : "Save") + "</button>" +
+      "<button class='icon' id='keyCancel' type='button' title='Cancel' aria-label='Cancel'" + (KEYS.busy ? " disabled" : "") + ">" + SVG_X + "</button></span>";
+  }
+  return "<span class='key' title='Type " + esc(KEYS.cur[t]) + " in Creo to open " + esc(KEY_TABS[t]) + "'><span>" + label + "</span><b>" + esc(KEYS.cur[t]) + "</b>" +
+    "<button class='icon' type='button' data-key='" + t + "' title='Change' aria-label='Change the shortcut for " + esc(KEY_TABS[t]) + "'" + (KEYS.busy || KEYS.edit ? " disabled" : "") + ">" + SVG_PEN + "</button></span>";
+}
+function renderKeys() {
+  const bar = $("keybar");
+  if (!bar) return;
+  bar.innerHTML = keyChip(S.view) + keyChip("all");
+  const inp = $("keyIn");
+  if (inp && !KEYS.busy) { inp.focus(); inp.select(); }
+}
+// "" = fine, else why not.
+function keyProblem(t, v) {
+  if (!/^[A-Za-z0-9]{1,8}$/.test(v)) return "Use 1 to 8 letters or digits.";
+  const others = Object.keys(KEYS.cur).filter((x) => x !== t).map((x) => ({ k: KEYS.cur[x], what: KEY_TABS[x] }))
+    .concat(KEY_FIXED.map((k) => ({ k: k, what: "the " + (k === "rpp" ? "PDF" : "DXF") + " export" })));
+  for (const o of others) {
+    if (o.k === v) return v + " is already the shortcut for " + o.what + ".";
+    if (o.k.startsWith(v) || v.startsWith(o.k)) return v + " and " + o.k + " (" + o.what + ") start the same way, so Creo couldn't tell them apart.";
+  }
+  return "";
+}
+// powershell ... install.ps1 -KeysOnly ... (same form as psCall)
+function psInstall(args) {
+  const folder = toolFolder();
+  if (!folder) throw new Error("This page must be opened from a folder on disk (file:///...).");
+  const bad = /[;"`\r\n]/;
+  const q = (v) => { v = String(v).replace(/\\/g, "/"); if (bad.test(v)) throw new Error("A path contains a character Creo macros can't pass on: " + v); return "'" + v.replace(/'/g, "''") + "'"; };
+  let cmd = "powershell -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -Command \"& ([scriptblock]::Create([IO.File]::ReadAllText(" +
+            q(folder + "\\install.ps1") + "))) -KeysOnly";
+  Object.keys(args).forEach((k) => { cmd += " -" + k + " " + q(args[k]); });
+  return "@SYSTEM" + cmd + "\";";
+}
+async function saveKey() {
+  const t = KEYS.edit, inp = $("keyIn");
+  if (!t || !inp || KEYS.busy) return;
+  const v = inp.value.trim();
+  if (v === KEYS.cur[t]) { KEYS.edit = null; renderKeys(); return; }
+  const why = keyProblem(t, v);
+  if (why) { inp.classList.add("bad"); showMsg("warn", "Choose another shortcut", "<p>" + esc(why) + "</p>"); inp.focus(); return; }
+  clearMsg();
+  const dir = (await keysDir()) || (looksLikeFolder(S.wd) ? trimSlash(S.wd) : "");
+  if (!dir) { showMsg("err", "The shortcut can't be saved here", "<p>Run INSTALL.cmd once (it sets up this PC), then try again.</p>"); return; }
+  const next = Object.assign({}, KEYS.cur, { [t]: v });
+  const tok = newToken("k"), out = dir + "\\~rp_keys.js";
+  KEYS.busy = true; renderKeys();
+  let r = null;
+  try {
+    const conn = await waitForCreo(15000);
+    if (!conn.ok) throw new Error(conn.error);
+    await CreoJS.queueMacro(psInstall({ ToolDir: toolFolder(), Keys: Object.keys(next).map((k) => k + "=" + next[k]).join(","), ResultFile: out, Token: tok }));
+    r = await pollData(out, tok, 60000);
+  } catch (e) { r = { ok: false, error: e && e.message ? e.message : String(e) }; }
+  KEYS.busy = false;
+  if (!r) r = { ok: false, error: "No answer within a minute. Look for a Windows message behind Creo." };
+  if (!r.ok) { renderKeys(); showMsg("err", "The shortcut wasn't saved", "<p>" + esc(r.error) + "</p>"); return; }
+  if (r.keys) Object.keys(KEY_DEFAULTS).forEach((k) => { if (r.keys[k]) KEYS.cur[k] = String(r.keys[k]); });
+  KEYS.cfg = r.configPro || KEYS.cfg; KEYS.live = r.liveFile || KEYS.live;
+  KEYS.edit = null;
+  renderKeys();
+  showKeyHelp(t);
+}
+function showKeyHelp(t) {
+  const box = $("keyhelp");
+  box.innerHTML = "<div class='keyhelp'><b class='t'>Saved: type <code>" + esc(KEYS.cur[t]) + "</code> for " + esc(KEY_TABS[t]) + "</b>" +
+    "<div class='mut'>Creo reads shortcuts when it starts. To use it now, press <b>Load now</b>, or load your config.pro again by hand:</div>" +
+    "<ol><li><b>File</b> &gt; <b>Options</b> &gt; <b>Configuration Editor</b></li>" +
+    "<li><b>Import/Export</b> &gt; <b>Import Configuration File</b>, and choose <code>" + esc(KEYS.cfg || "config.pro") + "</code></li>" +
+    "<li><b>OK</b>. If Creo asks whether to save the settings, choose <b>No</b>.</li></ol>" +
+    "<div class='btns'><button class='primary' id='keyLoad' type='button'" + (KEYS.live ? "" : " disabled") + ">Load now</button><button id='keyHelpClose' type='button'>Close</button><span class='mut small' id='keyLoadNote'></span></div></div>";
+  $("keyHelpClose").onclick = () => (box.innerHTML = "");
+  $("keyLoad").onclick = async () => {
+    $("keyLoad").disabled = true;
+    let r;
+    try { r = await withTimeout(CreoJS.rpLoadConfig(KEYS.live), 20000, "Loading the shortcuts"); }
+    catch (e) { r = { ok: false, error: e && e.message ? e.message : String(e) }; }
+    $("keyLoadNote").textContent = r.ok ? "Loaded. Try typing " + KEYS.cur[t] + " in Creo." : "Couldn't load it here (" + r.error + "). Use the steps above.";
+    $("keyLoadNote").className = r.ok ? "small" : "small warnt";
+    if (r.ok) $("keyLoadNote").style.color = "var(--ok)";
+    $("keyLoad").disabled = false;
+  };
+}
+$("keybar").addEventListener("click", (e) => {
+  const pen = e.target.closest("button[data-key]");
+  if (pen && !KEYS.busy) { KEYS.edit = pen.dataset.key; renderKeys(); return; }
+  if (e.target.closest("#keyCancel") && !KEYS.busy) { KEYS.edit = null; clearMsg(); renderKeys(); return; }
+  if (e.target.closest("#keySave")) saveKey();
+});
+$("keybar").addEventListener("keydown", (e) => {
+  if (e.target.id !== "keyIn") return;
+  if (e.key === "Enter") { e.preventDefault(); saveKey(); }
+  else if (e.key === "Escape" && !KEYS.busy) { e.preventDefault(); KEYS.edit = null; clearMsg(); renderKeys(); }
+});
+$("keybar").addEventListener("input", (e) => { if (e.target.id === "keyIn") e.target.classList.remove("bad"); });
+
+// =====================================================================================
 // Tabs, setup test, start-up
 // =====================================================================================
 function setTabsLocked(on) { document.querySelectorAll("#tabs button").forEach((b) => (b.disabled = on && !b.classList.contains("on"))); }
@@ -1926,7 +3307,7 @@ function setTabsLocked(on) { document.querySelectorAll("#tabs button").forEach((
 async function ensureSession() {
   const conn = await waitForCreo(20000);
   if (!conn.ok) {
-    showMsg("err", "Can't reach Creo", "<p>Open this page from Creo (mapkeys rpk, rpb or rps).</p>" + detail(conn.error),
+    showMsg("err", "Can't reach Creo", "<p>Open this page from Creo (mapkey rpa, or the tab's own shortcut).</p>" + detail(conn.error),
       [{ label: "Retry", primary: true, onClick: () => { clearMsg(); showView(S.view); } }]);
     return false;
   }
@@ -1939,8 +3320,11 @@ async function ensureSession() {
 
 async function showView(name) {
   if ((anyRunning() || state.busy) && name !== S.view) return;
+  if (S.view === "tbl" && name !== "tbl" && TE.dirty()) { showMsg("warn", "Table changes not written yet", "<p>Press Write changes, or Undo them, before you leave the Table Editor.</p>"); return false; }
   S.view = name;
-  ["single", "batch", "step"].forEach((v) => $(v + "View").classList.toggle("hidden", v !== name));
+  try { localStorage.setItem("rp_last_view", name); } catch (e) {}
+  KEYS.edit = null; renderKeys(); $("keyhelp").innerHTML = "";
+  ALL_VIEWS.forEach((v) => $(v + "View").classList.toggle("hidden", v !== name));
   document.querySelectorAll("#tabs button").forEach((b) => {
     const on = b.dataset.view === name;
     b.classList.toggle("on", on);
@@ -1948,6 +3332,7 @@ async function showView(name) {
   });
   clearMsg();
   if (name === "single") return loadContext();
+  if (name === "tbl") { TE.enter(); return true; }
   const V = VIEWS[name];
   if (!(await ensureSession())) return false;
   if (!looksLikeFolder(S.wd)) folderPrompt();
@@ -1973,6 +3358,7 @@ VIEWS.step = makeView("s", "solid", "stepView");
 
 async function init() {
   $("verText").textContent = "v" + VERSION;
+  renderKeys(); loadKeys().catch(() => {});
   const upd = checkForUpdate().catch(() => null);
   const offer = (resume) => (d) => { if (d && !laterToday(d.version)) showUpdate(resume); else if (resume) resume(); };
   if (START_VIEW !== "single") { showView(START_VIEW); upd.then(offer(null)); return; }
