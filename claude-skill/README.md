@@ -2,7 +2,7 @@
 
 **A field guide for automating PTC Creo Parametric with Creo.js, written as an AI-assistant "skill" but readable by anyone.**
 
-`SKILL.md` collects what was proven while building real Creo tools, mainly [Release Package](https://github.com/mrohit199/creo-release-package): what works, what silently fails, and the patterns to copy.
+`SKILL.md` collects what was proven while building real Creo tools, mainly [Release Package](../release-package/): what works, what silently fails, and the patterns to copy.
 
 ## What's inside
 

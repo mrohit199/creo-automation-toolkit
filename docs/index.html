@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rohit · Creo Automation</title>
+<meta name="description" content="Tools that automate PTC Creo Parametric with Creo.js: drawing release packages, mode-aware shortcuts and a Creo.js guide for AI assistants.">
+<style>
+  :root {
+    --bg: #f7f7f5; --card: #ffffff; --ink: #1d1f23; --muted: #5d6470; --line: #e3e4e0;
+    --accent: #0f6e5a; --accent-soft: #e4f2ee; --lock: #8a6a1f; --lock-soft: #f6efdd;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15171a; --card: #1d2024; --ink: #eceef0; --muted: #a2a9b4; --line: #2d3137;
+            --accent: #5cc6ab; --accent-soft: #1c3530; --lock: #d9b96a; --lock-soft: #352e1d; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1040px; margin: 0 auto; padding: 0 24px; }
+  header { padding: 72px 0 40px; }
+  .kicker { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--accent); font-weight: 600; }
+  h1 { font-size: clamp(32px, 5vw, 48px); line-height: 1.1; margin: 10px 0 16px; letter-spacing: -.02em; }
+  .lede { font-size: 19px; color: var(--muted); max-width: 680px; margin: 0; }
+  .links { margin-top: 24px; display: flex; gap: 12px; flex-wrap: wrap; }
+  .btn { display: inline-block; padding: 10px 16px; border-radius: 8px; text-decoration: none; font-weight: 600;
+         border: 1px solid var(--line); background: var(--card); color: var(--ink); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  @media (prefers-color-scheme: dark) { .btn.primary { color: #0d1513; } }
+  h2 { font-size: 24px; margin: 56px 0 8px; letter-spacing: -.01em; }
+  .sub { color: var(--muted); margin: 0 0 24px; }
+  .hero-shot { width: 100%; max-width: 720px; margin: 0 auto; border-radius: 12px; border: 1px solid var(--line); display: block; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px 22px;
+          display: flex; flex-direction: column; }
+  .card h3 { margin: 0 0 6px; font-size: 18px; }
+  .card p { margin: 0 0 14px; color: var(--muted); font-size: 15px; }
+  .card .foot { margin-top: auto; display: flex; justify-content: space-between; align-items: center; font-size: 14px; }
+  .tag { font-size: 12px; font-weight: 600; padding: 3px 9px; border-radius: 99px; }
+  .tag.open { background: var(--accent-soft); color: var(--accent); }
+  .tag.lock { background: var(--lock-soft); color: var(--lock); }
+  .feature { display: grid; grid-template-columns: 1.4fr 1fr; gap: 28px; align-items: center; margin-top: 16px; }
+  .feature.flip { grid-template-columns: 1fr 1.4fr; }
+  .feature img { width: 100%; max-height: 420px; object-fit: contain; background: var(--card); border-radius: 10px; border: 1px solid var(--line); }
+  .feature .narrow { max-width: 200px; max-height: 420px; justify-self: center; }
+  @media (max-width: 760px) { .feature, .feature.flip { grid-template-columns: 1fr; } }
+  ul.tight { padding-left: 20px; margin: 8px 0; } ul.tight li { margin: 4px 0; }
+  .flow { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; }
+  .flow svg { width: 100%; height: auto; display: block; }
+  .flow text { fill: var(--ink); font: 13px system-ui, sans-serif; }
+  .flow .box { fill: var(--bg); stroke: var(--line); }
+  .flow .hl { fill: var(--accent-soft); stroke: var(--accent); }
+  .flow .arrow { stroke: var(--muted); fill: none; stroke-width: 1.5; }
+  .flow .lbl { fill: var(--muted); font-size: 12px; }
+  .stack { display: flex; flex-wrap: wrap; gap: 8px; }
+  .stack span { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 6px 12px; font-size: 14px; }
+  footer { margin: 72px 0 40px; padding-top: 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="kicker">Rohit · Design engineering + automation</div>
+  <h1>I build tools that take the repetitive clicking out of PTC Creo.</h1>
+  <p class="lede">Each tool started as a real, daily annoyance in mechanical design work: releasing drawings, exporting files and reaching the right command fast. They run inside Creo, built with Creo.js, JavaScript, PowerShell and Python.</p>
+  <div class="links">
+    <a class="btn primary" href="https://github.com/mrohit199/creo-automation-toolkit">View the code on GitHub</a>
+    <a class="btn" href="#tools">See the tools</a>
+  </div>
+</header>
+
+<img class="hero-shot" src="img/release-batch.png" alt="Release Package batch tab: a list of drawings with PDF, DXF and STEP status for each" width="1960" height="1520">
+
+<h2 id="tools">Tools</h2>
+<p class="sub">Each tool links to its code or write-up on GitHub.</p>
+<div class="grid">
+  <div class="card">
+    <h3>Release Package</h3>
+    <p>One click turns a drawing into a release package: PDF, DXF of every sheet and STEP, named, foldered and zipped. Batch mode handles dozens of drawings and checks its own output. Replaces 5 to 10 minutes of manual export per drawing.</p>
+    <div class="foot"><span class="tag open">Open source</span><a href="https://github.com/mrohit199/creo-automation-toolkit/tree/main/release-package">Code →</a></div>
+  </div>
+  <div class="card">
+    <h3>Creo Keys</h3>
+    <p>Mode-aware left-hand shortcuts: the same short key does the right job in drawing, part, assembly and sketch mode. A small helper swaps them live.</p>
+    <div class="foot"><span class="tag open">Open source</span><a href="https://github.com/mrohit199/creo-automation-toolkit/tree/main/creo-keys">Code →</a></div>
+  </div>
+  <div class="card">
+    <h3>Creo.js skill for Claude</h3>
+    <p>A field guide to automating Creo with Creo.js: what works, what silently fails and the patterns to copy. Lets an AI assistant build Creo tools.</p>
+    <div class="foot"><span class="tag open">Open source</span><a href="https://github.com/mrohit199/creo-automation-toolkit/blob/main/claude-skill/SKILL.md">Read →</a></div>
+  </div>
+  <div class="card">
+    <h3>Creo Pad</h3>
+    <p>A phone on the desk becomes a Bluetooth shortcut pad whose buttons follow what you're doing in Creo. The experiment that led to Creo Keys.</p>
+    <div class="foot"><span class="tag lock">Write-up</span><a href="https://github.com/mrohit199/creo-automation-toolkit/blob/main/showcase/creo-pad.md">Read →</a></div>
+  </div>
+</div>
+
+<h2>A closer look</h2>
+<div class="feature">
+  <img src="img/release-drawing.png" alt="Release Package drawing tab showing the package contents for the active drawing" width="1960" height="1520">
+  <div>
+    <h3>Release Package</h3>
+    <ul class="tight">
+      <li>Lists drawings from the Windchill workspace, working folder and session; paste a list from Excel.</li>
+      <li>Self-checks: missing files, failed STEP exports, DXFs with fewer sheets than the drawing.</li>
+      <li>Installer adds managed mapkeys to <code>config.pro</code>; the team gets one-click updates with release notes.</li>
+    </ul>
+  </div>
+</div>
+<div class="feature flip">
+  <img class="narrow" src="img/creo-keys.png" alt="Creo Keys panel in Creo showing the current sketch-mode keys" width="340" height="720">
+  <div>
+    <h3>Creo Keys</h3>
+    <p class="sub" style="margin:0">Creo mapkeys are global. Creo Keys watches the active mode (and Sketcher, read from the live trail file) and loads the matching key set the moment the mode changes, so <code>q</code> is Dimension in a drawing and Edit Definition in a part.</p>
+  </div>
+</div>
+
+<h2>How a Creo.js tool works</h2>
+<p class="sub">The same pattern runs every tool here.</p>
+<div class="flow">
+  <svg viewBox="0 0 900 230" role="img" aria-label="A mapkey opens an HTML page in Creo's browser. The page talks to the Creo session through the Creo.js API and recorded macros, and to a PowerShell or Python helper through system steps; the helper writes a small JavaScript result file the page loads.">
+    <defs><marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" style="color:var(--muted)"/></marker></defs>
+    <rect class="box" x="10" y="85" width="140" height="56" rx="8"/><text x="80" y="118" text-anchor="middle">Mapkey in Creo</text>
+    <rect class="hl" x="230" y="70" width="200" height="86" rx="10"/><text x="330" y="106" text-anchor="middle">HTML + JavaScript page</text><text x="330" y="126" text-anchor="middle" class="lbl">in Creo's browser</text>
+    <rect class="box" x="560" y="14" width="320" height="70" rx="8"/><text x="720" y="44" text-anchor="middle">Creo session</text><text x="720" y="64" text-anchor="middle" class="lbl">models, drawings, tables, Windchill</text>
+    <rect class="box" x="560" y="146" width="320" height="70" rx="8"/><text x="720" y="176" text-anchor="middle">PowerShell / Python helper</text><text x="720" y="196" text-anchor="middle" class="lbl">files, zips, installers, PLM</text>
+    <path class="arrow" d="M150,113 L226,113" marker-end="url(#a)"/>
+    <path class="arrow" d="M430,95 C490,95 500,50 556,50" marker-end="url(#a)"/><text x="452" y="40" class="lbl">Creo.js API, RunMacro</text>
+    <path class="arrow" d="M430,135 C490,135 500,170 556,170" marker-end="url(#a)"/><text x="470" y="180" class="lbl">@SYSTEM step</text>
+    <path class="arrow" d="M560,206 C470,222 420,190 400,160" marker-end="url(#a)"/><text x="410" y="224" class="lbl">.js result file</text>
+  </svg>
+</div>
+<ul class="tight">
+  <li>Where the API falls short (some exports and dialogs), the page replays recorded Creo steps.</li>
+  <li>Creo.js can't touch files, so file work runs in a helper and results come back as small data files.</li>
+  <li>Every tool is tested outside Creo with a fake Creo.js bridge, in a normal browser and automated Playwright tests.</li>
+</ul>
+
+<h2>Tech stack</h2>
+<div class="stack">
+  <span>PTC Creo Parametric 9 / 10</span><span>Creo.js</span><span>Mapkeys &amp; config.pro</span><span>Trail files</span>
+  <span>JavaScript / HTML / CSS</span><span>PowerShell</span><span>Python</span><span>Windchill REST</span>
+  <span>Playwright testing</span><span>Claude (AI pair programming)</span>
+</div>
+
+<footer>
+  Rohit · <a href="https://github.com/mrohit199">github.com/mrohit199</a><br>
+  Creo, Creo Parametric, Creo.js and Windchill are trademarks of PTC Inc. This site is not affiliated with PTC.
+</footer>
+
+</div>
+</body>
+</html>

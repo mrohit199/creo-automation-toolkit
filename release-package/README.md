@@ -43,7 +43,7 @@ Releasing a drawing by hand means: Save As PDF with the right settings, export a
                            └─ <script src="file:///...js">  reads the PowerShell result back into the page
 ```
 
-Lessons that shaped the design (details in [creo-js-automation-skill](https://github.com/mrohit199/creo-js-automation-skill)):
+Lessons that shaped the design (details in [the Creo.js skill](../claude-skill/SKILL.md)):
 
 - The direct PDF export API **silently writes a 0 KB file** when the file already exists (a hidden overwrite dialog). Replaying a recorded mapkey that clicks through the dialog fixes it.
 - The API DXF export and plain Save As DXF write **only the current sheet**. The Publish route exports every sheet.
@@ -57,7 +57,7 @@ Lessons that shaped the design (details in [creo-js-automation-skill](https://gi
 Requirements: Creo Parametric 9.0 or later with Creo.js, Windows, PowerShell 5.1.
 
 1. Download this repository (**Code → Download ZIP**) and unzip it.
-2. Double-click `src/INSTALL.cmd`. Windows asks once for administrator rights (to copy into the Creo folder), then the installer asks which `config.pro` to add the mapkeys to.
+2. Double-click `release-package/src/INSTALL.cmd`. Windows asks once for administrator rights (to copy into the Creo folder), then the installer asks which `config.pro` to add the mapkeys to.
 3. Restart Creo and add **Release Package (All)** to the Quick Access Toolbar (Customize → Mapkeys). The single-tab mapkeys (`rpk`, `rpb`, `rps`, ...) still work on their own.
 
 Full guide: [docs/USER-GUIDE.md](docs/USER-GUIDE.md).

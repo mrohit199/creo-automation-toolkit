@@ -1,6 +1,6 @@
 ---
 name: "creo-js-automation"
-description: "Write, fix or extend Creo.js tools that automate PTC Creo Parametric (batch STEP/PDF/DXF export, workspace and drawing lists, reading and editing drawing tables, window handling, RunMacro with @SYSTEM steps, the tool's HTML page). Use whenever the user asks to automate something in Creo, build or change a Creo tool, batch-export models or drawings, or debug a Creo.js error or a stuck export. Start from the Release Package tool's code (github.com/mrohit199/creo-release-package)."
+description: "Write, fix or extend Creo.js tools that automate PTC Creo Parametric (batch STEP/PDF/DXF export, workspace and drawing lists, reading and editing drawing tables, window handling, RunMacro with @SYSTEM steps, the tool's HTML page). Use whenever the user asks to automate something in Creo, build or change a Creo tool, batch-export models or drawings, or debug a Creo.js error or a stuck export. Start from the Release Package tool's code (github.com/mrohit199/creo-automation-toolkit, folder release-package)."
 ---
 
 # Creo.js automation
@@ -14,7 +14,7 @@ On a typical install (here Creo 10.0.8.0), tools live in
 `C:\Program Files\PTC\Creo 10.0.8.0\Common Files\apps\creojs\creojsweb\` next to `creojs.js`. Writing there needs admin rights. An installer that copies the page there and adds mapkeys to `config.pro` is in the Release Package repo (`install.ps1`).
 
 ## Reference code: start from Release Package
-The Release Package tool (v1.5.2, 2026-10-28; now v1.14.0) is the working, tested reference for everything below. Its full source is at github.com/mrohit199/creo-release-package under `src/` (`release-package.html`, `release_package.ps1`, `install.ps1`, `release_package_mapkey.pro`, `release_package_version.js`), with a user guide in `docs/` and test helpers in `tools/`. **For a new Creo tool, read and copy from those files instead of rebuilding**: the bridge start-up, `psCall`, `loadData`/`pollData`, the macro constants, the list component and the installer are all reusable as-is.
+The Release Package tool (v1.5.2, 2026-10-28; now v1.14.0) is the working, tested reference for everything below. Its full source is at github.com/mrohit199/creo-automation-toolkit under `release-package/src/` (`release-package.html`, `release_package.ps1`, `install.ps1`, `release_package_mapkey.pro`, `release_package_version.js`), with a user guide in `docs/` and test helpers in `tools/`. **For a new Creo tool, read and copy from those files instead of rebuilding**: the bridge start-up, `psCall`, `loadData`/`pollData`, the macro constants, the list component and the installer are all reusable as-is.
 
 ## File structure
 A Creo.js tool is a single HTML file with two script contexts:
